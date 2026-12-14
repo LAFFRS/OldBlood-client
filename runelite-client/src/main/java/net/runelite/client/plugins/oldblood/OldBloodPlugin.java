@@ -41,12 +41,15 @@ import net.runelite.api.Client;
 import net.runelite.api.GameState;
 import net.runelite.api.Hitsplat;
 import net.runelite.api.ItemComposition;
+import net.runelite.api.MenuAction;
+import net.runelite.api.MenuEntry;
 import net.runelite.api.Player;
 import net.runelite.api.Skill;
 import net.runelite.api.events.BeforeRender;
 import net.runelite.api.events.CommandExecuted;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.HitsplatApplied;
+import net.runelite.api.events.MenuOpened;
 import net.runelite.api.events.PostItemComposition;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.VarbitID;
@@ -60,6 +63,7 @@ import net.runelite.client.game.SpriteOverride;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 import net.runelite.client.ui.overlay.OverlayManager;
+import net.runelite.client.util.Text;
 
 /**
  * OldBlood's display options, from the old OldBlood client and the browser client: pre-EoC (Necrotic)
@@ -123,7 +127,11 @@ public class OldBloodPlugin extends Plugin
 	@Inject
 	private OverlayManager overlayManager;
 
+	/** The game frames' top-level groups (fixed, resizable, resizable bottom line): their Settings button. */
+	static final int[] FRAME_GROUPS = {548, 161, 164};
+
 	private final OldHitOverlay hitOverlay = new OldHitOverlay();
+	private boolean hintShown;
 	private boolean barsOn;
 	private boolean orbX10;
 	/** Each actor class's int[4] hitsplat arrays (values, types, end cycles...), found by reflection. */
@@ -217,6 +225,52 @@ public class OldBloodPlugin extends Plugin
 		{
 			hitOverlay.clear();
 		}
+		else if (!hintShown)
+		{
+			hintShown = true;
+			clientThread.invokeLater(() -> say("OldBlood options (health bars, x10 hits, old hitsplats): right-click the Settings button, or type ::oldblood."));
+		}
+	}
+
+	/** The old OldBlood client's in-game options: right-click the Settings button to switch them. */
+	@Subscribe
+	public void onMenuOpened(MenuOpened event)
+	{
+		boolean settings = false;
+		for (MenuEntry e : event.getMenuEntries())
+		{
+			int group = e.getParam1() >>> 16;
+			String option = Text.removeTags(e.getOption());
+			if (("Settings".equalsIgnoreCase(option) || "Options".equalsIgnoreCase(option))
+				&& (group == FRAME_GROUPS[0] || group == FRAME_GROUPS[1] || group == FRAME_GROUPS[2]))
+			{
+				settings = true;
+				break;
+			}
+		}
+		if (!settings)
+		{
+			return;
+		}
+		addOption("Old hitsplats: " + (config.oldHits() ? "ON" : "OFF"), () -> flip("oldHits", "Pre-EoC hitsplats"));
+		addOption("x10 hits and HP: " + (config.x10() ? "ON" : "OFF"), () -> flip("x10", "x10 hits and HP"));
+		addOption("Old health bars: " + (config.necroticBars() ? "ON" : "OFF"), () -> flip("necroticBars", "Pre-EoC health bars"));
+	}
+
+	private void addOption(String option, Runnable action)
+	{
+		client.createMenuEntry(1)
+			.setOption("<col=ff981f>OldBlood</col> " + option)
+			.setTarget("")
+			.setType(MenuAction.RUNELITE)
+			.onClick(e -> action.run());
+	}
+
+	private void flip(String key, String label)
+	{
+		boolean on = !isOn(key);
+		configManager.setConfiguration(OldBloodConfig.GROUP, key, on);
+		say(label + " " + onOff(on) + ".");
 	}
 
 	/** ::hpbars, ::x10, ::oldhits flip their option; ::oldblood lists them. Never sent to the server. */
@@ -241,9 +295,7 @@ public class OldBloodPlugin extends Plugin
 		{
 			if (command.equals(t[0]))
 			{
-				boolean on = !isOn(t[1]);
-				configManager.setConfiguration(OldBloodConfig.GROUP, t[1], on);
-				say(t[2] + " " + onOff(on) + ".");
+				flip(t[1], t[2]);
 				return;
 			}
 		}

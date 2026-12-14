@@ -105,6 +105,39 @@ Copy the jar first and the json last: the json is what tells players a new versi
   old file. If that copy fails, for example in a read-only folder, the game still starts with the new
   launcher, and the next start tries again. Its log is `.runelite/oldblood/launcher.log`.
 - `oldblood/publish.sh`: publishes the build (above). `.gitattributes` keeps it LF so Git Bash can run it.
+- `client/plugins/oldblood/OldBloodLoginPlugin.java` (hidden, always on): the login screen. The owner's art
+  (`oldblood/art/login-screen.png`, bundled by `build.gradle.kts`) is the title-screen background, scaled to
+  fill 765x503 without stretching, under the game's own login box. The game's logo is blanked and painted
+  over with the art each frame (`callback/Hooks.java` `oldBloodTitlePainter`), and the fire is off. The
+  welcome screen (login screen 0) is skipped to the username/password box (screen 2), and the first-run
+  terms screen (12) has its Accept pressed for the player. The world switcher button is painted over and
+  its clicks are blocked. Revision 243 names used: `by.cg` (login screen number, multiplier -1968146077),
+  `by.cx/cu/cf` (message lines), `br.ct` (logo sprite). Check them when updating RuneLite.
+- `client/plugins/worldhopper/WorldHopperPlugin.java`: off and hidden (it lists Jagex's worlds).
+  `client/plugins/loginscreen/LoginScreenPlugin.java`: leaves the background and fire alone unless its own
+  background option is set.
+- `client/plugins/oldblood/OldBloodPlugin.java` (+ `OldBloodConfig`, `OldHits`, `OldHitOverlay`, images in
+  `resources/.../plugins/oldblood`): the "OldBlood" plugin, see the checklist below.
+
+## OldBlood features checklist
+
+What the browser client (`client/game/plugins/oldblood/`) and the old OldBlood RuneLite client (the jar
+in this repo's history, commits d7fa533, 115b24c, e6e72d7, eefef21, f3cb631) had, and where each is now.
+
+| Feature | Status |
+|---|---|
+| x10 hits and HP orb (option `x10`) | Ported: OldBlood plugin. Hitsplat values are multiplied as they arrive; the HP orb shows boosted HP x10. On by default. |
+| Pre-EoC (Necrotic) health bars (option `necroticBars`) | Ported: sprite overrides 2176/2177 with `bar_front.png`/`bar_back.png`. On by default. |
+| Pre-EoC hitsplats with style icons (option `oldHits`) | Ported: `OldHitOverlay` with the old `hit_*.png` pieces; the stock hitsplat is ended at once. On by default. |
+| `::x10`, `::hpbars`, `::oldhits`, `::oldblood` | Ported: flip/list the options in chat, never sent to the server. |
+| Teleports spell (Minigame Teleport renamed, own description and icon) | Ported: objs 33138-33141, params 597-602 set as they load. The server still opens its Teleports menu. |
+| In-game Old Blood options (old client: Settings menu and Settings page rows) | Ported as right-click options on the Settings button; also the RuneLite plugin settings. The rows inside the game's Settings page were left out (built from widgets, fragile). |
+| Login hint in chat | Ported: once per session after login. |
+| OldBlood logo and window title (d7fa533) | Already covered: branding (window title, icons, splash). |
+| Old login screen and its art (115b24c) | Left out on purpose: replaced by the owner's new art and the game's own login box. |
+| Zeal icon, prayer-book tooltip, quick-prayer names (115b24c, f3cb631) | Already covered by the game: revision 243 has the Zeal prayer itself (its own sprites and varbits 16577/16578), and the server swaps it in for Piety. The old client's Piety-to-Zeal text and icon hack is not needed. `zeal.png` is kept in the resources. |
+| Game frame option (2005 / 2010 frames) | Left out: the browser client didn't port it either; needs interface art. |
+| Java 11+ (e6e72d7) | Nothing to port: this launcher and client already run on Java 11 and newer. |
 
 ## Updating RuneLite
 
