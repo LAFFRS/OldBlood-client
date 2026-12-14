@@ -96,6 +96,16 @@ class RSAppletStub implements ClientConfiguration
 					.addHelpButtons()
 					.open());
 		}
+		else if (code.equals("error_game_invalidhost"))
+		{
+			SwingUtilities.invokeLater(() ->
+				new FatalErrorDialog("The game refused the OldBlood server's address (" + OldBlood.host() + "), so it " +
+					"could not start. This is a fault in this OldBlood version, not on your PC: please tell the OldBlood " +
+					"team, and send them the client log (Open logs folder).")
+					.setTitle("OldBlood", "The game could not start")
+					.addHelpButtons()
+					.open());
+		}
 		else if (code.equals("error_game_crash"))
 		{
 			SwingUtilities.invokeLater(() ->

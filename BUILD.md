@@ -75,8 +75,13 @@ Copy the jar first and the json last: the json is what tells players a new versi
 - `client/rs/ClientLoader.java`: loads only OldBlood's jav_config (no Jagex or RuneLite fallbacks), looks the
   host name up and gives the game client its IPv4 address (the OSRS client refuses host names that aren't
   Jagex's), and asks the server for the gateway port and key.
-- `client/rs/OldBloodClassLoader.java`: loads the injected OSRS client with two constants changed: the login
-  RSA modulus becomes the gateway's, and port 43594 becomes the gateway port. No RSProx needed.
+- `client/rs/OldBloodClassLoader.java`: loads the injected OSRS client with three constants changed: the login
+  RSA modulus becomes the gateway's, port 43594 becomes the gateway port, and the host check is opened. The
+  game only starts when its address is a Jagex domain, 192.168.1.x or 127.0.0.1 ("invalidhost"), so a real
+  server's IP was refused. In the class holding that check, "127.0.0.1" becomes "", which every address
+  ends with. No RSProx, hosts file or admin rights needed.
+- `client/ui/ClientUI.java`, `client/rs/RSAppletStub.java`: if the game ever fails to start, players get an
+  OldBlood error dialog instead of a silent crash.
 - `client/RuntimeConfigLoader.java`: doesn't fetch RuneLite's live runtime config. It carries Jagex outage
   notices and would mark this client "outdated" once Jagex moves past revision 243.
 - `client/hiscore/HiscoreClient.java` (plus `HiscoreResponse`, `HiscoreResult`, `HiscoreEndpoint`): every
@@ -104,6 +109,6 @@ Copy the jar first and the json last: the json is what tells players a new versi
 ## Updating RuneLite
 
 Take the new RuneLite tag's source, re-apply the files above (search for "OldBlood"), and check that the
-injected client still has exactly one 1024-bit hex modulus constant and the 43594 port constants
-(`OldBloodClassLoader` logs "login key set in client class ..." when it patches one). The gateway's
+injected client still has exactly one 1024-bit hex modulus constant, the 43594 port constants and the "invalidhost" check
+(`OldBloodClassLoader` logs "login key set in client class ..." and "host check opened in client class ..."). The gateway's
 revision must match the injected client's.

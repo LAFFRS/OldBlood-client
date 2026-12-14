@@ -451,70 +451,23 @@ public class ClientUI
 
 		SwingUtilities.invokeLater(() ->
 		{
-			// Layout frame
-			frame.pack();
-
-			// Create tray icon (needs to be created after frame is packed)
-			if (config.enableTrayIcon())
+			try
 			{
-				trayIcon = createTrayIcon(ICON_16, title, frame);
+				showFrame();
 			}
-
-			// Move frame around (needs to be done after frame is packed)
-			boolean appliedSize = false;
-			if (config.rememberScreenBounds() && !safeMode)
+			catch (RuntimeException e)
 			{
-				appliedSize = restoreClientBoundsConfig();
-				if (appliedSize)
-				{
-					// Adjust for insets before performing display test
-					Insets insets = frame.getInsets();
-					Rectangle clientBounds = frame.getBounds();
-
-					clientBounds = new Rectangle(
-						clientBounds.x + insets.left,
-						clientBounds.y + insets.top,
-						clientBounds.width - (insets.left + insets.right),
-						clientBounds.height - (insets.top + insets.bottom)
-					);
-
-					// Check that the bounds are contained inside a valid display
-					GraphicsConfiguration gc = findDisplayFromBounds(clientBounds);
-					if (gc == null)
-					{
-						log.info("Reset client position. Client bounds: {}x{}x{}x{}",
-							clientBounds.x, clientBounds.y, clientBounds.width, clientBounds.height);
-						// Reset the position, but not the size
-						frame.setLocationRelativeTo(frame.getOwner());
-					}
-				}
-
-				if (configManager.getConfiguration(CONFIG_GROUP, CONFIG_CLIENT_MAXIMIZED) != null)
-				{
-					frame.setExtendedState(JFrame.MAXIMIZED_BOTH);
-					// According to the documentation of JFrame#setExtendedState, if the frame isn't visible, a window
-					// state change event isn't guaranteed to be fired. Since RuneLite's custom chrome borders rely on a
-					// state change listener, borders need to be applied manually when maximizing prior to setVisible
-					applyCustomChromeBorder();
-				}
+				// OldBlood: e.g. the game applet never started (it refused the server address), so laying out
+				// the window fails. Say so instead of dying with only a log line.
+				log.error("unable to show the client window", e);
+				new FatalErrorDialog("OldBlood could not open the game window, because the game itself didn't start. "
+					+ "This is usually a problem with the OldBlood server's address or a damaged download. Try starting "
+					+ "OldBlood again; if it keeps happening, tell the OldBlood team and send them the client log "
+					+ "(Open logs folder).\n\n(" + e + ")")
+					.setTitle("OldBlood", "The game could not start")
+					.addHelpButtons()
+					.open();
 			}
-
-			if (!appliedSize)
-			{
-				applyGameSize(true);
-				frame.setLocationRelativeTo(frame.getOwner());
-			}
-
-			// Show frame
-			frame.setVisible(true);
-			// On macos setResizable needs to be called after setVisible
-			frame.setResizable(!config.lockWindowSize());
-			frame.toFront();
-			requestFocus();
-			log.debug("Showing frame {}", frame);
-			frame.revalidateMinimumSize();
-			// this must run after the native window border is installed on the window
-			frame.updateContainsInScreen();
 		});
 
 		final int maxMemory = (int) (Runtime.getRuntime().maxMemory() / 1024L / 1024L);
@@ -540,6 +493,74 @@ public class ClientUI
 					ep, "Max memory limit low", JOptionPane.WARNING_MESSAGE);
 			});
 		}
+	}
+
+	private void showFrame()
+	{
+		// Layout frame
+		frame.pack();
+
+		// Create tray icon (needs to be created after frame is packed)
+		if (config.enableTrayIcon())
+		{
+			trayIcon = createTrayIcon(ICON_16, title, frame);
+		}
+
+		// Move frame around (needs to be done after frame is packed)
+		boolean appliedSize = false;
+		if (config.rememberScreenBounds() && !safeMode)
+		{
+			appliedSize = restoreClientBoundsConfig();
+			if (appliedSize)
+			{
+				// Adjust for insets before performing display test
+				Insets insets = frame.getInsets();
+				Rectangle clientBounds = frame.getBounds();
+
+				clientBounds = new Rectangle(
+					clientBounds.x + insets.left,
+					clientBounds.y + insets.top,
+					clientBounds.width - (insets.left + insets.right),
+					clientBounds.height - (insets.top + insets.bottom)
+				);
+
+				// Check that the bounds are contained inside a valid display
+				GraphicsConfiguration gc = findDisplayFromBounds(clientBounds);
+				if (gc == null)
+				{
+					log.info("Reset client position. Client bounds: {}x{}x{}x{}",
+						clientBounds.x, clientBounds.y, clientBounds.width, clientBounds.height);
+					// Reset the position, but not the size
+					frame.setLocationRelativeTo(frame.getOwner());
+				}
+			}
+
+			if (configManager.getConfiguration(CONFIG_GROUP, CONFIG_CLIENT_MAXIMIZED) != null)
+			{
+				frame.setExtendedState(JFrame.MAXIMIZED_BOTH);
+				// According to the documentation of JFrame#setExtendedState, if the frame isn't visible, a window
+				// state change event isn't guaranteed to be fired. Since RuneLite's custom chrome borders rely on a
+				// state change listener, borders need to be applied manually when maximizing prior to setVisible
+				applyCustomChromeBorder();
+			}
+		}
+
+		if (!appliedSize)
+		{
+			applyGameSize(true);
+			frame.setLocationRelativeTo(frame.getOwner());
+		}
+
+		// Show frame
+		frame.setVisible(true);
+		// On macos setResizable needs to be called after setVisible
+		frame.setResizable(!config.lockWindowSize());
+		frame.toFront();
+		requestFocus();
+		log.debug("Showing frame {}", frame);
+		frame.revalidateMinimumSize();
+		// this must run after the native window border is installed on the window
+		frame.updateContainsInScreen();
 	}
 
 	private void logGraphicsEnvironment()

@@ -34,11 +34,15 @@ import java.util.regex.Pattern;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * Loads the injected OSRS client (the default-package classes of injected-client.jar) with two
+ * Loads the injected OSRS client (the default-package classes of injected-client.jar) with three
  * constants changed, so it plays on the OldBlood gateway without RSProx:
  * <ul>
  * <li>the login RSA modulus (a 1024-bit hex string) becomes the gateway's public modulus;</li>
- * <li>the game port 43594 becomes the gateway's port.</li>
+ * <li>the game port 43594 becomes the gateway's port;</li>
+ * <li>the host check accepts any host. The client only starts when its codebase host is a Jagex domain,
+ * 192.168.1.x, or ends with "127.0.0.1" ("invalidhost" otherwise), so a public server IP was refused. In
+ * the classes that have that check (they hold the "invalidhost" string), "127.0.0.1" becomes "", and
+ * every host ends with "".</li>
  * </ul>
  * The host comes from the jav_config's codebase, which {@link ClientLoader} points at the OldBlood host.
  * Only constant-pool entries change, so the bytecode itself is untouched. Every other class (RuneLite,
@@ -49,11 +53,14 @@ class OldBloodClassLoader extends ClassLoader
 {
 	static final int JAGEX_GAME_PORT = 43594;
 	private static final Pattern MODULUS = Pattern.compile("[0-9a-f]{200,}");
+	private static final byte[] INVALID_HOST = utf8Entry("invalidhost");
+	private static final byte[] LOCALHOST = "127.0.0.1".getBytes(StandardCharsets.US_ASCII);
 
 	private final byte[] modulus;
 	private final int port;
 	private final AtomicInteger modulusPatches = new AtomicInteger();
 	private final AtomicInteger portPatches = new AtomicInteger();
+	private final AtomicInteger hostPatches = new AtomicInteger();
 
 	static
 	{
@@ -94,10 +101,15 @@ class OldBloodClassLoader extends ClassLoader
 					throw new ClassNotFoundException(name, e);
 				}
 				int keysBefore = modulusPatches.get();
+				int hostsBefore = hostPatches.get();
 				byte[] patched = patch(original);
 				if (modulusPatches.get() != keysBefore)
 				{
 					log.info("OldBlood: login key set in client class {}", name);
+				}
+				if (hostPatches.get() != hostsBefore)
+				{
+					log.info("OldBlood: host check opened in client class {}", name);
 				}
 				c = defineClass(name, patched, 0, patched.length);
 			}
@@ -119,6 +131,11 @@ class OldBloodClassLoader extends ClassLoader
 		return portPatches.get();
 	}
 
+	int getHostPatches()
+	{
+		return hostPatches.get();
+	}
+
 	/**
 	 * Rewrites the constant pool: UTF-8 entries that are a long hex number become our modulus, and
 	 * Integer 43594 becomes our port. Returns the input when nothing matched.
@@ -132,6 +149,7 @@ class OldBloodClassLoader extends ClassLoader
 			ByteArrayOutputStream out = null;
 			DataOutputStream data = null;
 			int copied = 0;
+			boolean hostCheck = indexOf(b, INVALID_HOST) >= 0;
 			for (int i = 1; i < count; i++)
 			{
 				int tag = b[pos] & 0xff;
@@ -155,6 +173,19 @@ class OldBloodClassLoader extends ClassLoader
 							data.write(modulus);
 							copied = pos;
 							modulusPatches.incrementAndGet();
+						}
+						else if (hostCheck && len == LOCALHOST.length && regionEquals(b, start + 3, LOCALHOST))
+						{
+							if (out == null)
+							{
+								out = new ByteArrayOutputStream(b.length + 512);
+								data = new DataOutputStream(out);
+							}
+							out.write(b, copied, start - copied);
+							data.writeByte(1);
+							data.writeShort(0); // ""
+							copied = pos;
+							hostPatches.incrementAndGet();
 						}
 						break;
 					}
@@ -217,6 +248,47 @@ class OldBloodClassLoader extends ClassLoader
 			log.warn("unable to patch a client class, loading it unchanged", e);
 			return b;
 		}
+	}
+
+	/** A constant-pool Utf8 entry: tag 1, length, bytes. */
+	private static byte[] utf8Entry(String text)
+	{
+		byte[] t = text.getBytes(StandardCharsets.US_ASCII);
+		byte[] e = new byte[3 + t.length];
+		e[0] = 1;
+		e[1] = (byte) (t.length >> 8);
+		e[2] = (byte) t.length;
+		System.arraycopy(t, 0, e, 3, t.length);
+		return e;
+	}
+
+	private static int indexOf(byte[] b, byte[] find)
+	{
+		outer:
+		for (int i = 0; i + find.length <= b.length; i++)
+		{
+			for (int j = 0; j < find.length; j++)
+			{
+				if (b[i + j] != find[j])
+				{
+					continue outer;
+				}
+			}
+			return i;
+		}
+		return -1;
+	}
+
+	private static boolean regionEquals(byte[] b, int off, byte[] find)
+	{
+		for (int j = 0; j < find.length; j++)
+		{
+			if (b[off + j] != find[j])
+			{
+				return false;
+			}
+		}
+		return true;
 	}
 
 	private static boolean isModulus(byte[] b, int off, int len)
