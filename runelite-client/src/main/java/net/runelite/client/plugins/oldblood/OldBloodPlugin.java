@@ -27,7 +27,6 @@ package net.runelite.client.plugins.oldblood;
 import com.google.inject.Provides;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -134,10 +133,6 @@ public class OldBloodPlugin extends Plugin
 	private boolean hintShown;
 	private boolean barsOn;
 	private boolean orbX10;
-	/** Each actor class's int[4] hitsplat arrays (values, types, end cycles...), found by reflection. */
-	private final Map<Class<?>, List<Field>> hitArrays = new ConcurrentHashMap<>();
-	/** Which of those holds the hitsplat values, once seen. */
-	private Field hitValues;
 
 	@Provides
 	OldBloodConfig provideConfig(ConfigManager configManager)
@@ -386,9 +381,9 @@ public class OldBloodPlugin extends Plugin
 	}
 
 	/**
-	 * x10 and pre-EoC hitsplats. The game keeps an actor's four latest hitsplats in int[4] arrays; the
-	 * slot is the one whose end cycle matches this hitsplat. x10 multiplies the shown value there; the
-	 * pre-EoC marks end the stock hitsplat at once (end cycle 0) and draw the old mark instead.
+	 * x10 and pre-EoC hitsplats. Revision 243 keeps an actor's hitsplats in a list of Hitsplat objects; the
+	 * one just added is found there (same type, amount and end cycle). x10 multiplies its amount; the
+	 * pre-EoC marks take it out of the list (so the game draws nothing) and draw the old mark instead.
 	 */
 	@Subscribe
 	public void onHitsplatApplied(HitsplatApplied event)
@@ -401,79 +396,142 @@ public class OldBloodPlugin extends Plugin
 		{
 			return;
 		}
+		int type = hit.getHitsplatType();
+		int amount = hit.getAmount();
+		boolean oldStyle = old && OldHits.isOldStyleType(type);
 		try
 		{
-			List<Field> arrays = hitArrays.computeIfAbsent(actor.getClass(), OldBloodPlugin::intArrayFields);
-			int slot = -1;
-			int[] cycles = null;
-			for (Field f : arrays)
-			{
-				int[] a = (int[]) f.get(actor);
-				if (a == null || a.length != 4)
-				{
-					continue;
-				}
-				for (int i = 0; i < 4; i++)
-				{
-					if (a[i] == hit.getDisappearsOnGameCycle())
-					{
-						slot = i;
-						cycles = a;
-						break;
-					}
-				}
-				if (cycles != null)
-				{
-					break;
-				}
-			}
-			int type = hit.getHitsplatType();
-			int amount = hit.getAmount();
-			if (old && OldHits.isOldStyleType(type))
+			List<Object> list = hitsplatList(actor);
+			Hitsplat stored = list == null ? null : storedHitsplat(list, hit);
+			if (oldStyle)
 			{
 				hitOverlay.add(mark(actor, type, amount * (x10 ? 10 : 1)));
-				if (cycles != null && slot >= 0)
+				if (stored != null)
 				{
-					cycles[slot] = 0; // the old mark replaces the stock one
+					list.remove(stored); // the old mark replaces the game's own
 				}
 				return;
 			}
-			if (!x10 || slot < 0 || amount <= 0)
+			if (x10 && amount > 0)
 			{
-				return;
-			}
-			if (hitValues == null)
-			{
-				Field found = null;
-				int matches = 0;
-				for (Field f : arrays)
-				{
-					int[] a = (int[]) f.get(actor);
-					if (a != null && a != cycles && a.length == 4 && a[slot] == amount)
-					{
-						found = f;
-						matches++;
-					}
-				}
-				if (matches != 1)
-				{
-					return; // not sure which array holds the values yet: wait for a clearer hit
-				}
-				hitValues = found;
-			}
-			if (hitValues.getDeclaringClass().isInstance(actor))
-			{
-				int[] values = (int[]) hitValues.get(actor);
-				if (values != null && values.length == 4 && values[slot] == amount)
-				{
-					values[slot] = amount * 10;
-				}
+				setAmount(stored != null ? stored : hit, amount * 10);
 			}
 		}
 		catch (ReflectiveOperationException | RuntimeException e)
 		{
 			log.debug("unable to change a hitsplat", e);
 		}
+	}
+
+	/** Each actor class's hitsplat list field. */
+	private final Map<Class<?>, Field> hitsplatLists = new ConcurrentHashMap<>();
+	/** The hitsplat class's amount field, and its multiplier's inverse (the game stores amount x inverse). */
+	private Field amountField;
+	private int amountStoreMul;
+
+	@SuppressWarnings("unchecked")
+	private List<Object> hitsplatList(Actor actor) throws IllegalAccessException
+	{
+		Field f = hitsplatLists.get(actor.getClass());
+		if (f == null)
+		{
+			for (Class<?> c = actor.getClass(); c != null && c != Object.class && f == null; c = c.getSuperclass())
+			{
+				for (Field field : c.getDeclaredFields())
+				{
+					if (Modifier.isStatic(field.getModifiers()) || !List.class.isAssignableFrom(field.getType()))
+					{
+						continue;
+					}
+					field.setAccessible(true);
+					Object value = field.get(actor);
+					if (value instanceof List && !((List<?>) value).isEmpty() && ((List<?>) value).get(0) instanceof Hitsplat)
+					{
+						f = field;
+						break;
+					}
+				}
+			}
+			if (f == null)
+			{
+				return null;
+			}
+			hitsplatLists.put(actor.getClass(), f);
+		}
+		return (List<Object>) f.get(actor);
+	}
+
+	/** The stored hitsplat for this event: the same object, or the last one with the same type, amount and end. */
+	static Hitsplat storedHitsplat(List<Object> list, Hitsplat hit)
+	{
+		Hitsplat match = null;
+		for (Object o : list)
+		{
+			if (o == hit)
+			{
+				return hit;
+			}
+			if (o instanceof Hitsplat)
+			{
+				Hitsplat h = (Hitsplat) o;
+				if (h.getHitsplatType() == hit.getHitsplatType() && h.getAmount() == hit.getAmount()
+					&& h.getDisappearsOnGameCycle() == hit.getDisappearsOnGameCycle())
+				{
+					match = h;
+				}
+			}
+		}
+		return match;
+	}
+
+	/**
+	 * Sets a hitsplat's amount. The game stores it times a multiplier's inverse in one int field; both are
+	 * found once by writing 1 to each field in turn and reading getAmount() back.
+	 */
+	private void setAmount(Hitsplat hit, int amount) throws IllegalAccessException
+	{
+		if (amountField == null || !amountField.getDeclaringClass().isInstance(hit))
+		{
+			int before = hit.getAmount();
+			amountField = null;
+			for (Class<?> c = hit.getClass(); c != null && c != Object.class && amountField == null; c = c.getSuperclass())
+			{
+				for (Field f : c.getDeclaredFields())
+				{
+					if (Modifier.isStatic(f.getModifiers()) || f.getType() != int.class)
+					{
+						continue;
+					}
+					f.setAccessible(true);
+					int was = f.getInt(hit);
+					f.setInt(hit, 1);
+					int mul = hit.getAmount();
+					f.setInt(hit, was);
+					if (mul != before && (mul & 1) == 1)
+					{
+						amountField = f;
+						amountStoreMul = inverse(mul);
+						break;
+					}
+				}
+			}
+			if (amountField == null)
+			{
+				return;
+			}
+		}
+		amountField.setInt(hit, amount * amountStoreMul);
+	}
+
+	/** The inverse of an odd number modulo 2^32 (Newton's method). */
+	static int inverse(int odd)
+	{
+		int x = odd;
+		for (int i = 0; i < 5; i++)
+		{
+			x *= 2 - odd * x;
+		}
+		return x;
 	}
 
 	private OldHitOverlay.Mark mark(Actor actor, int type, int amount)
@@ -487,29 +545,5 @@ public class OldBloodPlugin extends Plugin
 		}
 		boolean poisonLike = colour == OldHits.GREEN || colour == OldHits.YELLOW || colour == OldHits.PURPLE;
 		return new OldHitOverlay.Mark(actor, amount, colour, icon, !poisonLike && OldHits.isOthers(type), System.currentTimeMillis());
-	}
-
-	static List<Field> intArrayFields(Class<?> type)
-	{
-		List<Field> fields = new ArrayList<>();
-		for (Class<?> c = type; c != null && c != Object.class; c = c.getSuperclass())
-		{
-			for (Field f : c.getDeclaredFields())
-			{
-				if (f.getType() == int[].class && !Modifier.isStatic(f.getModifiers()))
-				{
-					try
-					{
-						f.setAccessible(true);
-						fields.add(f);
-					}
-					catch (RuntimeException ignored)
-					{
-						// not readable
-					}
-				}
-			}
-		}
-		return fields;
 	}
 }
