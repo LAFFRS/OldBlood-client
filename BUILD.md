@@ -75,8 +75,10 @@ Copy the jar first and the json last: the json is what tells players a new versi
 - `client/rs/ClientLoader.java`: loads only OldBlood's jav_config (no Jagex or RuneLite fallbacks), looks the
   host name up and gives the game client its IPv4 address (the OSRS client refuses host names that aren't
   Jagex's), and asks the server for the gateway port and key.
-- `client/rs/OldBloodClassLoader.java`: loads the injected OSRS client with three constants changed: the login
-  RSA modulus becomes the gateway's, port 43594 becomes the gateway port, and the host check is opened. The
+- `client/rs/OldBloodClassLoader.java`: loads the injected OSRS client with four constants changed: the login
+  RSA modulus becomes the gateway's, port 43594 becomes the gateway port, the host check is opened, and the
+  disk cache's largest group grows from 1,000,000 to 16,000,000 bytes (OldBlood's item definitions, index 2
+  group 10, with the Ancient Curses, are 1.1 MB; the game refused to save them: "[cache io] ... 2,10,..."). The
   game only starts when its address is a Jagex domain, 192.168.1.x or 127.0.0.1 ("invalidhost"), so a real
   server's IP was refused. In the class holding that check, "127.0.0.1" becomes "", which every address
   ends with. No RSProx, hosts file or admin rights needed.

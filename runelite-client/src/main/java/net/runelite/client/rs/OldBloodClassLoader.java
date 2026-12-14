@@ -34,7 +34,7 @@ import java.util.regex.Pattern;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * Loads the injected OSRS client (the default-package classes of injected-client.jar) with three
+ * Loads the injected OSRS client (the default-package classes of injected-client.jar) with four
  * constants changed, so it plays on the OldBlood gateway without RSProx:
  * <ul>
  * <li>the login RSA modulus (a 1024-bit hex string) becomes the gateway's public modulus;</li>
@@ -43,6 +43,11 @@ import lombok.extern.slf4j.Slf4j;
  * 192.168.1.x, or ends with "127.0.0.1" ("invalidhost" otherwise), so a public server IP was refused. In
  * the classes that have that check (they hold the "invalidhost" string), "127.0.0.1" becomes "", and
  * every host ends with "".</li>
+ * <li>the disk cache's largest group grows from 1,000,000 bytes to {@link #DISK_STORE_MAX} bytes. OldBlood's
+ * item definitions (index 2 group 10, with the Ancient Curses' objs) are over 1 MB, and the game refused to
+ * save them ("[cache io] IllegalArgumentException: 2,10,..."). Revision 243's disk store constructor is
+ * {@code vn(int, abm, abm, int)}; the 1000000 passed to it is changed in the classes that call it (each uses
+ * that constant only there).</li>
  * </ul>
  * The host comes from the jav_config's codebase, which {@link ClientLoader} points at the OldBlood host.
  * Only constant-pool entries change, so the bytecode itself is untouched. Every other class (RuneLite,
@@ -55,12 +60,18 @@ class OldBloodClassLoader extends ClassLoader
 	private static final Pattern MODULUS = Pattern.compile("[0-9a-f]{200,}");
 	private static final byte[] INVALID_HOST = utf8Entry("invalidhost");
 	private static final byte[] LOCALHOST = "127.0.0.1".getBytes(StandardCharsets.US_ASCII);
+	/** Revision 243's disk store constructor descriptor, and the group size limit it is given. */
+	private static final byte[] DISK_STORE_INIT = utf8Entry("(ILabm;Labm;I)V");
+	static final int JAGEX_DISK_STORE_MAX = 1_000_000;
+	/** Group sizes are 3 bytes in the index files, so up to 16,777,215. */
+	static final int DISK_STORE_MAX = 16_000_000;
 
 	private final byte[] modulus;
 	private final int port;
 	private final AtomicInteger modulusPatches = new AtomicInteger();
 	private final AtomicInteger portPatches = new AtomicInteger();
 	private final AtomicInteger hostPatches = new AtomicInteger();
+	private final AtomicInteger diskStorePatches = new AtomicInteger();
 
 	static
 	{
@@ -102,6 +113,7 @@ class OldBloodClassLoader extends ClassLoader
 				}
 				int keysBefore = modulusPatches.get();
 				int hostsBefore = hostPatches.get();
+				int storesBefore = diskStorePatches.get();
 				byte[] patched = patch(original);
 				if (modulusPatches.get() != keysBefore)
 				{
@@ -110,6 +122,10 @@ class OldBloodClassLoader extends ClassLoader
 				if (hostPatches.get() != hostsBefore)
 				{
 					log.info("OldBlood: host check opened in client class {}", name);
+				}
+				if (diskStorePatches.get() != storesBefore)
+				{
+					log.info("OldBlood: disk cache group limit raised in client class {}", name);
 				}
 				c = defineClass(name, patched, 0, patched.length);
 			}
@@ -136,6 +152,11 @@ class OldBloodClassLoader extends ClassLoader
 		return hostPatches.get();
 	}
 
+	int getDiskStorePatches()
+	{
+		return diskStorePatches.get();
+	}
+
 	/**
 	 * Rewrites the constant pool: UTF-8 entries that are a long hex number become our modulus, and
 	 * Integer 43594 becomes our port. Returns the input when nothing matched.
@@ -150,6 +171,7 @@ class OldBloodClassLoader extends ClassLoader
 			DataOutputStream data = null;
 			int copied = 0;
 			boolean hostCheck = indexOf(b, INVALID_HOST) >= 0;
+			boolean diskStore = indexOf(b, DISK_STORE_INIT) >= 0;
 			for (int i = 1; i < count; i++)
 			{
 				int tag = b[pos] & 0xff;
@@ -205,6 +227,19 @@ class OldBloodClassLoader extends ClassLoader
 							data.writeInt(port);
 							copied = pos;
 							portPatches.incrementAndGet();
+						}
+						else if (diskStore && value == JAGEX_DISK_STORE_MAX)
+						{
+							if (out == null)
+							{
+								out = new ByteArrayOutputStream(b.length + 512);
+								data = new DataOutputStream(out);
+							}
+							out.write(b, copied, start - copied);
+							data.writeByte(3);
+							data.writeInt(DISK_STORE_MAX);
+							copied = pos;
+							diskStorePatches.incrementAndGet();
 						}
 						break;
 					}
