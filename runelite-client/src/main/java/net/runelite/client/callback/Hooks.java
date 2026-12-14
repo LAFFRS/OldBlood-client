@@ -384,6 +384,9 @@ public class Hooks implements Callbacks
 		keyManager.processKeyTyped(keyEvent);
 	}
 
+	/** OldBlood: paints over the game's title screen each frame (set by the OldBlood login screen plugin). */
+	public static volatile java.util.function.Consumer<Graphics2D> oldBloodTitlePainter;
+
 	@Override
 	public void draw(MainBufferProvider mainBufferProvider, Graphics graphics, int x, int y)
 	{
@@ -404,6 +407,20 @@ public class Hooks implements Callbacks
 		}
 
 		notifier.processFlash(graphics2d);
+
+		// OldBlood: the OldBlood login screen paints over parts of the game's title screen
+		java.util.function.Consumer<Graphics2D> titlePainter = oldBloodTitlePainter;
+		if (titlePainter != null)
+		{
+			try
+			{
+				titlePainter.accept(graphics2d);
+			}
+			catch (Exception ex)
+			{
+				log.error("Error during OldBlood title screen painting", ex);
+			}
+		}
 
 		// Draw clientUI overlays
 		clientUi.paintOverlays(graphics2d);

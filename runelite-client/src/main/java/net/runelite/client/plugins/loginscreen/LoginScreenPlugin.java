@@ -116,11 +116,7 @@ public class LoginScreenPlugin extends Plugin implements KeyListener
 		}
 
 		keyManager.unregisterKeyListener(this);
-		clientThread.invoke(() ->
-		{
-			restoreLoginScreen();
-			client.setShouldRenderLoginScreenFire(true);
-		});
+		// OldBlood: the OldBlood login screen (plugins/oldblood) owns the background and the fire
 	}
 
 	@Provides
@@ -271,14 +267,13 @@ public class LoginScreenPlugin extends Plugin implements KeyListener
 
 	private void overrideLoginScreen()
 	{
-		client.setShouldRenderLoginScreenFire(config.showLoginFire());
-
 		LoginScreenOverride loginScreen = config.loginScreen();
 		if (loginScreen == LoginScreenOverride.OFF)
 		{
-			restoreLoginScreen();
+			// OldBlood: leave the OldBlood login screen (plugins/oldblood) and its fire setting alone
 			return;
 		}
+		client.setShouldRenderLoginScreenFire(config.showLoginFire());
 
 		if (loginScreen == LoginScreenOverride.CUSTOM)
 		{

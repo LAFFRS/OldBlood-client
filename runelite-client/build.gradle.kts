@@ -181,6 +181,10 @@ tasks.processResources {
     from(rootProject.file("oldblood.properties")) {
         into("net/runelite/client/oldblood")
     }
+    // the OldBlood login screen picture (oldblood/art/login-screen.png)
+    from(rootProject.file("oldblood/art/login-screen.png")) {
+        into("net/runelite/client/plugins/oldblood")
+    }
 }
 
 // OldBlood: the files the launcher downloads, laid out for server/data/client-files/client/:

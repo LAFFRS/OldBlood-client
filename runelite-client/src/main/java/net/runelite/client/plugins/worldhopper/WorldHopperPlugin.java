@@ -98,10 +98,14 @@ import net.runelite.http.api.worlds.World;
 import net.runelite.http.api.worlds.WorldResult;
 import net.runelite.http.api.worlds.WorldType;
 
+// OldBlood: one world, and this plugin lists Jagex's worlds (RuneLite's world service) and hops to them,
+// so it is off and hidden.
 @PluginDescriptor(
 	name = "World Hopper",
 	description = "Allows you to quickly hop worlds",
-	tags = {"ping", "switcher"}
+	tags = {"ping", "switcher"},
+	enabledByDefault = false,
+	hidden = true
 )
 @Slf4j
 public class WorldHopperPlugin extends Plugin
