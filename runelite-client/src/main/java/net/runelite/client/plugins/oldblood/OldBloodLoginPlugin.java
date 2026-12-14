@@ -54,7 +54,8 @@ import net.runelite.client.util.ImageUtil;
  * The OldBlood login screen: the game's own title screen and login box, on the OldBlood art
  * (oldblood/art/login-screen.png, which has the OldBlood logo in it). The game's logo is hidden
  * (blanked, and painted over with the art each frame) and its animated fire is off, since the art has its own. The welcome screen ("Welcome to
- * RuneScape", New User / Existing User) is skipped straight to the username/password box, and the
+ * RuneScape", New User / Existing User) and the first-run terms screen (Accept / Decline, Jagex's text)
+ * are skipped straight to the username/password box, and the
  * world switcher button is painted over and can't be clicked: OldBlood has one world. Always on (hidden).
  */
 @Slf4j
@@ -85,6 +86,11 @@ public class OldBloodLoginPlugin extends Plugin
 	static final String[] LOGIN_MESSAGE_FIELDS = {"cx", "cu", "cf"};
 	static final int WELCOME = 0;
 	static final int CREDENTIALS = 2;
+	/** The game's first-run terms of use / privacy / EULA screen (Jagex's text; meaningless on OldBlood). */
+	static final int TERMS = 12;
+	/** Its Accept button's centre, in title-screen coordinates. */
+	static final int TERMS_ACCEPT_X = 304;
+	static final int TERMS_ACCEPT_Y = 310;
 	/** The world switcher button, in title-screen coordinates (bottom left). */
 	static final Rectangle WORLD_BUTTON = new Rectangle(0, 438, 150, TITLE_H - 438);
 	/** The game's logo, in title-screen coordinates: covered with the art (and its OldBlood logo) under it. */
@@ -96,6 +102,7 @@ public class OldBloodLoginPlugin extends Plugin
 	private BufferedImage scaledArt;
 	private BufferedImage worldButtonCover;
 	private BufferedImage logoCover;
+	private long termsClickedAt;
 
 	private final MouseAdapter worldButtonBlocker = new MouseAdapter()
 	{
@@ -163,6 +170,11 @@ public class OldBloodLoginPlugin extends Plugin
 	@Subscribe
 	public void onBeforeRender(BeforeRender event)
 	{
+		if (client.getGameState() == GameState.LOGIN_SCREEN && client.getLoginIndex() == TERMS)
+		{
+			acceptTerms();
+			return;
+		}
 		if (client.getGameState() == GameState.LOGIN_SCREEN && client.getLoginIndex() == WELCOME)
 		{
 			skipWelcome();
@@ -190,6 +202,46 @@ public class OldBloodLoginPlugin extends Plugin
 		{
 			log.debug("unable to skip the welcome screen", e);
 		}
+	}
+
+	/**
+	 * Presses the terms screen's Accept button for the player, so the game records it the way it always
+	 * does (and won't ask again); then the welcome screen is skipped to the username/password box.
+	 */
+	private void acceptTerms()
+	{
+		long now = System.currentTimeMillis();
+		if (now - termsClickedAt < 1000)
+		{
+			return;
+		}
+		termsClickedAt = now;
+		java.awt.Canvas canvas = client.getCanvas();
+		if (canvas == null)
+		{
+			return;
+		}
+		int x = titleLeft() + TERMS_ACCEPT_X;
+		int y = TERMS_ACCEPT_Y;
+		if (client.isStretchedEnabled())
+		{
+			java.awt.Dimension real = client.getRealDimensions();
+			java.awt.Dimension shown = client.getStretchedDimensions();
+			if (real != null && shown != null && real.width > 0 && real.height > 0)
+			{
+				x = x * shown.width / real.width;
+				y = y * shown.height / real.height;
+			}
+		}
+		int cx = x;
+		int cy = y;
+		javax.swing.SwingUtilities.invokeLater(() ->
+		{
+			long t = System.currentTimeMillis();
+			canvas.dispatchEvent(new MouseEvent(canvas, MouseEvent.MOUSE_PRESSED, t, java.awt.event.InputEvent.BUTTON1_DOWN_MASK, cx, cy, 1, false, MouseEvent.BUTTON1));
+			canvas.dispatchEvent(new MouseEvent(canvas, MouseEvent.MOUSE_RELEASED, t + 1, 0, cx, cy, 1, false, MouseEvent.BUTTON1));
+		});
+		log.debug("accepted the game's first-run terms screen");
 	}
 
 	/** The value the game stores for login screen number n (it keeps n times the inverse of its multiplier). */
