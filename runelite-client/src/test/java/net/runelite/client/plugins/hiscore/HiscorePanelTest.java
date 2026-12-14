@@ -26,9 +26,12 @@ package net.runelite.client.plugins.hiscore;
 
 import net.runelite.api.Client;
 import net.runelite.client.game.SpriteManager;
+import com.google.common.collect.ImmutableMap;
 import net.runelite.client.hiscore.HiscoreClient;
+import net.runelite.client.hiscore.HiscoreResult;
 import static net.runelite.client.plugins.hiscore.HiscorePanel.formatLevel;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import org.junit.Test;
 import static org.mockito.Mockito.mock;
 
@@ -50,5 +53,18 @@ public class HiscorePanelTest
 		assertEquals("7682", formatLevel(7682));
 		assertEquals("12k", formatLevel(12398));
 		assertEquals("219k", formatLevel(219824));
+	}
+
+	@Test
+	public void testDescribeOldBloodAccount()
+	{
+		// OldBlood: the player's difficulty mode and account type, as the server reports them
+		assertEquals("Test Iron: Veteran, Hardcore Ironman", HiscorePanel.describe(new HiscoreResult("Test Iron", ImmutableMap.of(), "veteran", "hardcore")));
+		assertEquals("Test Main: Adventurer", HiscorePanel.describe(new HiscoreResult("Test Main", ImmutableMap.of(), "adventurer", "regular")));
+		assertEquals("Solo: Group Ironman", HiscorePanel.describe(new HiscoreResult("Solo", ImmutableMap.of(), null, "group")));
+		assertEquals("Old", HiscorePanel.describe(new HiscoreResult("Old", ImmutableMap.of())));
+		assertNull(HiscorePanel.accountName("none"));
+		assertEquals("Ultimate Ironman", HiscorePanel.accountName("ultimate"));
+		assertEquals("Legendary", HiscorePanel.modeName("legendary"));
 	}
 }

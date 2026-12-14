@@ -28,31 +28,30 @@ package net.runelite.client.hiscore;
 import java.util.Set;
 import lombok.Getter;
 import net.runelite.api.WorldType;
-import okhttp3.HttpUrl;
 
 @Getter
 public enum HiscoreEndpoint
 {
-	NORMAL("Normal", "https://services.runescape.com/m=hiscore_oldschool/index_lite.json"),
-	IRONMAN("Ironman", "https://services.runescape.com/m=hiscore_oldschool_ironman/index_lite.json"),
-	HARDCORE_IRONMAN("Hardcore Ironman", "https://services.runescape.com/m=hiscore_oldschool_hardcore_ironman/index_lite.json"),
-	ULTIMATE_IRONMAN("Ultimate Ironman", "https://services.runescape.com/m=hiscore_oldschool_ultimate/index_lite.json"),
-	DEADMAN("Deadman", "https://services.runescape.com/m=hiscore_oldschool_deadman/index_lite.json"),
-	SEASONAL("Leagues", "https://services.runescape.com/m=hiscore_oldschool_seasonal/index_lite.json"),
-	TOURNAMENT("Tournament", "https://services.runescape.com/m=hiscore_oldschool_tournament/index_lite.json"),
-	FRESH_START_WORLD("Fresh Start", "https://secure.runescape.com/m=hiscore_oldschool_fresh_start/index_lite.json"),
-	PURE("1 Defence Pure", "https://secure.runescape.com/m=hiscore_oldschool_skiller_defence/index_lite.json"),
-	LEVEL_3_SKILLER("Level 3 Skiller", "https://secure.runescape.com/m=hiscore_oldschool_skiller/index_lite.json"),
-	HARDCORE_MAIN("Hardcore Main", "https://secure.runescape.com/m=hiscore_oldschool_hardcore_mains/index_lite.json"),
+	NORMAL("Normal"),
+	IRONMAN("Ironman"),
+	HARDCORE_IRONMAN("Hardcore Ironman"),
+	ULTIMATE_IRONMAN("Ultimate Ironman"),
+	DEADMAN("Deadman"),
+	SEASONAL("Leagues"),
+	TOURNAMENT("Tournament"),
+	FRESH_START_WORLD("Fresh Start"),
+	PURE("1 Defence Pure"),
+	LEVEL_3_SKILLER("Level 3 Skiller"),
+	HARDCORE_MAIN("Hardcore Main"),
 	;
 
 	private final String name;
-	private final HttpUrl hiscoreURL;
 
-	HiscoreEndpoint(String name, String hiscoreURL)
+	// OldBlood: no Jagex hiscore addresses. Every lookup goes to the OldBlood server (HiscoreClient), which
+	// has one table; the endpoint only says which kind of world or account a name came from.
+	HiscoreEndpoint(String name)
 	{
 		this.name = name;
-		this.hiscoreURL = HttpUrl.get(hiscoreURL);
 	}
 
 	public static HiscoreEndpoint fromWorldTypes(Set<WorldType> worldTypes)

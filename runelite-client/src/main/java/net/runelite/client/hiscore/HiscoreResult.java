@@ -25,13 +25,41 @@
 package net.runelite.client.hiscore;
 
 import java.util.Map;
-import lombok.Value;
+import javax.annotation.Nullable;
+import lombok.EqualsAndHashCode;
+import lombok.Getter;
+import lombok.ToString;
 
-@Value
-public class HiscoreResult
+/**
+ * One player's hiscores. OldBlood: also the player's difficulty mode and account type, as the
+ * OldBlood server reports them (null when unknown).
+ */
+@Getter
+@EqualsAndHashCode
+@ToString
+public final class HiscoreResult
 {
-	private String player;
-	private Map<HiscoreSkill, Skill> skills;
+	private final String player;
+	private final Map<HiscoreSkill, Skill> skills;
+	/** OldBlood difficulty mode id, e.g. "classic" (Adventurer, Classic, Veteran, Legendary). */
+	@Nullable
+	private final String mode;
+	/** OldBlood account type id, e.g. "regular", "ironman", "hardcore", "ultimate". */
+	@Nullable
+	private final String account;
+
+	public HiscoreResult(String player, Map<HiscoreSkill, Skill> skills)
+	{
+		this(player, skills, null, null);
+	}
+
+	public HiscoreResult(String player, Map<HiscoreSkill, Skill> skills, @Nullable String mode, @Nullable String account)
+	{
+		this.player = player;
+		this.skills = skills;
+		this.mode = mode;
+		this.account = account;
+	}
 
 	public Skill getSkill(HiscoreSkill skill)
 	{

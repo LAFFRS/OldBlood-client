@@ -38,11 +38,10 @@ import java.awt.event.KeyListener;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
-import java.util.stream.Collectors;
 import javax.inject.Inject;
 import javax.swing.BorderFactory;
 import javax.swing.ImageIcon;
@@ -60,8 +59,6 @@ import net.runelite.client.ui.ColorScheme;
 import net.runelite.client.ui.FontManager;
 import net.runelite.client.ui.PluginPanel;
 import net.runelite.client.ui.components.IconTextField;
-import net.runelite.client.ui.components.materialtabs.MaterialTab;
-import net.runelite.client.ui.components.materialtabs.MaterialTabGroup;
 import net.runelite.client.util.ImageUtil;
 import net.runelite.client.util.QuantityFormatter;
 import net.runelite.client.hiscore.HiscoreClient;
@@ -71,9 +68,14 @@ import net.runelite.client.hiscore.HiscoreSkill;
 import static net.runelite.client.hiscore.HiscoreSkill.*;
 import net.runelite.client.hiscore.HiscoreSkillType;
 import net.runelite.client.hiscore.Skill;
-import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.text.StringEscapeUtils;
 
+/**
+ * OldBlood: shows the OldBlood server's hiscores (HiscoreClient). OldBlood has one table and only skills,
+ * so there is no Normal/Ironman/Deadman/... selector and no boss, clue or activity rows; the player's
+ * difficulty mode and account type are shown above the skills instead.
+ */
 @Slf4j
 public class HiscorePanel extends PluginPanel
 {
@@ -94,12 +96,6 @@ public class HiscorePanel extends PluginPanel
 		CONSTRUCTION, HUNTER, SAILING
 	);
 
-	private static final HiscoreEndpoint[] ENDPOINTS = {
-		HiscoreEndpoint.NORMAL, HiscoreEndpoint.IRONMAN, HiscoreEndpoint.HARDCORE_IRONMAN, HiscoreEndpoint.ULTIMATE_IRONMAN,
-		HiscoreEndpoint.DEADMAN, HiscoreEndpoint.PURE, HiscoreEndpoint.LEVEL_3_SKILLER, HiscoreEndpoint.SEASONAL,
-		HiscoreEndpoint.HARDCORE_MAIN
-	};
-
 	private final HiscorePlugin plugin;
 	private final HiscoreConfig config;
 	private final NameAutocompleter nameAutocompleter;
@@ -108,16 +104,13 @@ public class HiscorePanel extends PluginPanel
 
 	private final IconTextField searchBar;
 
+	/* Who was looked up (name, difficulty mode, account type), or why nothing is shown */
+	private final JLabel infoLabel;
+
 	// Not an enummap because we need null keys for combat
 	private final Map<HiscoreSkill, JLabel> skillLabels = new HashMap<>();
 
-	/* Container of all the selectable endpoints (ironman, deadman, etc) */
-	private final MaterialTabGroup tabGroup;
-
-	/* The currently selected endpoint */
-	private HiscoreEndpoint selectedEndPoint;
-
-	/* Used to prevent users from switching endpoint tabs while the results are loading */
+	/* A lookup is running */
 	private boolean loading = false;
 
 	@Inject
@@ -178,49 +171,12 @@ public class HiscorePanel extends PluginPanel
 		add(searchBar, c);
 		c.gridy++;
 
-		tabGroup = new MaterialTabGroup();
-		tabGroup.setLayout(new GridLayout(3, 3, 7, 7));
-
-		for (HiscoreEndpoint endpoint : ENDPOINTS)
-		{
-			final BufferedImage iconImage = ImageUtil.loadImageResource(getClass(), endpoint.name().toLowerCase() + ".png");
-
-			MaterialTab tab = new MaterialTab(new ImageIcon(iconImage), tabGroup, null);
-			tab.setToolTipText(endpoint.getName() + " Hiscores");
-			tab.setOnSelectEvent(() ->
-			{
-				if (loading)
-				{
-					return false;
-				}
-
-				selectedEndPoint = endpoint;
-				return true;
-			});
-
-			// Adding the lookup method to a mouseListener instead of the above onSelectedEvent
-			// Because sometimes you might want to switch the tab, without calling for lookup
-			// Ex: selecting the normal hiscores as default
-			tab.addMouseListener(new MouseAdapter()
-			{
-				@Override
-				public void mousePressed(MouseEvent mouseEvent)
-				{
-					if (loading)
-					{
-						return;
-					}
-
-					lookup();
-				}
-			});
-
-			tabGroup.addTab(tab);
-		}
-
-		tabGroup.select(tabGroup.getTab(0));
-
-		add(tabGroup, c);
+		infoLabel = new JLabel();
+		infoLabel.setFont(FontManager.getRunescapeSmallFont());
+		infoLabel.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
+		infoLabel.setHorizontalAlignment(JLabel.CENTER);
+		showInfo("OldBlood hiscores: search a name, or right-click a player and choose Lookup.");
+		add(infoLabel, c);
 		c.gridy++;
 
 		// Panel that holds skill icons
@@ -247,42 +203,6 @@ public class HiscorePanel extends PluginPanel
 		totalPanel.add(makeHiscorePanel(OVERALL));
 
 		add(totalPanel, c);
-		c.gridy++;
-
-		JPanel minigamePanel = new JPanel();
-		minigamePanel.setLayout(new GridLayout(0, 3));
-		minigamePanel.setBackground(ColorScheme.DARKER_GRAY_COLOR);
-
-		minigamePanel.add(makeHiscorePanel(CLUE_SCROLL_ALL));
-		minigamePanel.add(makeHiscorePanel(LEAGUE_POINTS));
-		minigamePanel.add(makeHiscorePanel(LAST_MAN_STANDING));
-		minigamePanel.add(makeHiscorePanel(SOUL_WARS_ZEAL));
-		minigamePanel.add(makeHiscorePanel(RIFTS_CLOSED));
-		minigamePanel.add(makeHiscorePanel(COLOSSEUM_GLORY));
-		minigamePanel.add(makeHiscorePanel(COLLECTIONS_LOGGED));
-		minigamePanel.add(makeHiscorePanel(BOUNTY_HUNTER_ROGUE));
-		minigamePanel.add(makeHiscorePanel(BOUNTY_HUNTER_HUNTER));
-		minigamePanel.add(makeHiscorePanel(PVP_ARENA_RANK));
-
-		add(minigamePanel, c);
-		c.gridy++;
-
-		JPanel bossPanel = new JPanel();
-		bossPanel.setLayout(new GridLayout(0, 3));
-		bossPanel.setBackground(ColorScheme.DARKER_GRAY_COLOR);
-
-		// For each boss on the hi-scores, create a Label and add it to the UI
-		var bosses = Arrays.stream(HiscoreSkill.values())
-			.filter(hs -> hs.getType() == HiscoreSkillType.BOSS)
-			.sorted()
-			.collect(Collectors.toList());
-		for (HiscoreSkill skill : bosses)
-		{
-			JPanel panel = makeHiscorePanel(skill);
-			bossPanel.add(panel);
-		}
-
-		add(bossPanel, c);
 		c.gridy++;
 
 		addInputKeyListener(nameAutocompleter);
@@ -331,10 +251,10 @@ public class HiscorePanel extends PluginPanel
 		return skillPanel;
 	}
 
+	/** The endpoint is ignored: OldBlood has one hiscores table. */
 	public void lookup(String username, HiscoreEndpoint endpoint)
 	{
 		searchBar.setText(username);
-		tabGroup.select(tabGroup.getTab(ArrayUtils.indexOf(ENDPOINTS, endpoint)));
 		lookup();
 	}
 
@@ -371,13 +291,9 @@ public class HiscorePanel extends PluginPanel
 			label.setToolTipText(skill == null ? "Combat" : skill.getName());
 		}
 
-		// if for some reason no endpoint was selected, default to normal
-		if (selectedEndPoint == null)
-		{
-			selectedEndPoint = HiscoreEndpoint.NORMAL;
-		}
+		showInfo("Looking up " + lookup + "...");
 
-		hiscoreClient.lookupAsync(lookup, selectedEndPoint).whenCompleteAsync((result, ex) ->
+		hiscoreClient.lookupAsync(lookup, HiscoreEndpoint.NORMAL).whenCompleteAsync((result, ex) ->
 			SwingUtilities.invokeLater(() ->
 			{
 				if (!sanitize(searchBar.getText()).equals(lookup))
@@ -391,6 +307,11 @@ public class HiscorePanel extends PluginPanel
 					if (ex != null)
 					{
 						log.warn("Error fetching Hiscore data " + ex.getMessage());
+						showInfo("Can't reach the OldBlood hiscores right now. Try again in a moment.");
+					}
+					else
+					{
+						showInfo(lookup + " isn't on the OldBlood hiscores.");
 					}
 
 					searchBar.setIcon(IconTextField.Icon.ERROR);
@@ -414,6 +335,7 @@ public class HiscorePanel extends PluginPanel
 		repaint();
 
 		nameAutocompleter.addToSearchHistory(result.getPlayer().toLowerCase());
+		showInfo(describe(result));
 
 		for (Map.Entry<HiscoreSkill, JLabel> entry : skillLabels.entrySet())
 		{
@@ -423,7 +345,7 @@ public class HiscorePanel extends PluginPanel
 
 			if (skill == null)
 			{
-				if (result.getPlayer() != null)
+				if (result.getPlayer() != null && hasCombatSkills(result))
 				{
 					int combatLevel = Experience.getCombatLevel(
 						result.getSkill(ATTACK).getLevel(),
@@ -459,8 +381,101 @@ public class HiscorePanel extends PluginPanel
 				}
 			}
 
-			label.setToolTipText(detailsHtml(result, skill));
+			// a row the server didn't send (e.g. a skill it doesn't have) keeps its plain name
+			boolean known = skill == null ? hasCombatSkills(result) : result.getSkill(skill) != null;
+			label.setToolTipText(known ? detailsHtml(result, skill) : (skill == null ? "Combat" : skill.getName()));
 		}
+	}
+
+	private static boolean hasCombatSkills(HiscoreResult result)
+	{
+		for (HiscoreSkill s : new HiscoreSkill[]{ATTACK, STRENGTH, DEFENCE, HITPOINTS, MAGIC, RANGED, PRAYER})
+		{
+			if (result.getSkill(s) == null)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	private void showInfo(String text)
+	{
+		infoLabel.setText("<html><div style='text-align:center'>" + StringEscapeUtils.escapeHtml4(text) + "</div></html>");
+	}
+
+	/** "Name: Classic, Ironman", from the OldBlood server's difficulty mode and account type. */
+	@VisibleForTesting
+	static String describe(HiscoreResult result)
+	{
+		StringBuilder text = new StringBuilder(result.getPlayer());
+		String mode = modeName(result.getMode());
+		String account = accountName(result.getAccount());
+		if (mode != null || account != null)
+		{
+			text.append(": ").append(mode != null ? mode : "");
+			if (mode != null && account != null)
+			{
+				text.append(", ");
+			}
+			text.append(account != null ? account : "");
+		}
+		return text.toString();
+	}
+
+	/** adventurer -> Adventurer (Adventurer, Classic, Veteran, Legendary). */
+	@VisibleForTesting
+	static String modeName(String mode)
+	{
+		return Strings.isNullOrEmpty(mode) ? null : words(mode);
+	}
+
+	/** The account type as players know it; null for a regular account. */
+	@VisibleForTesting
+	static String accountName(String account)
+	{
+		if (Strings.isNullOrEmpty(account))
+		{
+			return null;
+		}
+		switch (account.toLowerCase(Locale.ROOT))
+		{
+			case "regular":
+			case "none":
+			case "normal":
+				return null;
+			case "ironman":
+				return "Ironman";
+			case "hardcore":
+				return "Hardcore Ironman";
+			case "ultimate":
+				return "Ultimate Ironman";
+			case "group":
+				return "Group Ironman";
+			case "group-hardcore":
+				return "Hardcore Group Ironman";
+			case "group-unranked":
+				return "Unranked Group Ironman";
+			default:
+				return words(account);
+		}
+	}
+
+	private static String words(String id)
+	{
+		StringBuilder out = new StringBuilder();
+		for (String word : id.split("[-_ ]+"))
+		{
+			if (!word.isEmpty())
+			{
+				if (out.length() > 0)
+				{
+					out.append(' ');
+				}
+				out.append(Character.toUpperCase(word.charAt(0))).append(word.substring(1).toLowerCase(Locale.ROOT));
+			}
+		}
+		return out.toString();
 	}
 
 	void addInputKeyListener(KeyListener l)

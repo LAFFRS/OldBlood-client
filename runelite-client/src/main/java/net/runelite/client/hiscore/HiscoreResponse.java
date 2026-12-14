@@ -24,23 +24,33 @@
  */
 package net.runelite.client.hiscore;
 
+/**
+ * OldBlood: the game server's GET /api/hiscores/player/&lt;name&gt; answer
+ * (server/plugins/oldblood/hiscores/Hiscores.plugin.js):
+ * { name, mode, account, overall: { rank, level, xp }, skills: [{ id, label, rank, level, xp }] }.
+ * A rank is null when the player isn't ranked in that skill.
+ */
 class HiscoreResponse
 {
-	static class Skill
+	static class Total
 	{
-		String name;
-		int rank;
+		Integer rank;
 		int level;
 		long xp;
 	}
 
-	static class Activity
+	static class Entry
 	{
-		String name;
-		int rank;
-		long score;
+		String id;
+		String label;
+		Integer rank;
+		int level;
+		long xp;
 	}
 
-	Skill[] skills;
-	Activity[] activities;
+	String name;
+	String mode;
+	String account;
+	Total overall;
+	Entry[] skills;
 }

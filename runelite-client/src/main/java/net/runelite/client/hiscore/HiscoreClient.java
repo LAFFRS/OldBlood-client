@@ -24,18 +24,20 @@
  */
 package net.runelite.client.hiscore;
 
+import com.google.common.annotations.VisibleForTesting;
 import com.google.common.collect.ImmutableMap;
 import com.google.gson.Gson;
-import com.google.gson.JsonSyntaxException;
+import com.google.gson.JsonParseException;
 import java.io.IOException;
-import java.util.Arrays;
+import java.io.Reader;
+import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
-import java.util.function.Function;
-import java.util.stream.Collectors;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import lombok.extern.slf4j.Slf4j;
+import net.runelite.client.oldblood.OldBlood;
 import okhttp3.Call;
 import okhttp3.Callback;
 import okhttp3.HttpUrl;
@@ -43,10 +45,18 @@ import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
 
+/**
+ * OldBlood: looks players up on the OldBlood server's hiscores (GET /api/hiscores/player/&lt;name&gt; on
+ * the oldblood.host setting's HTTP port), never on Jagex's. The endpoint arguments are kept for the
+ * plugins that pass one, but OldBlood has a single table, so they don't change the answer.
+ */
 @Slf4j
 @Singleton
 public class HiscoreClient
 {
+	/** Server skill ids/labels that differ from RuneLite's names. */
+	private static final Map<String, String> ALIASES = ImmutableMap.of("runecrafting", "runecraft");
+
 	private final OkHttpClient client;
 	private final Gson gson;
 
@@ -64,12 +74,7 @@ public class HiscoreClient
 
 	public HiscoreResult lookup(String username, HiscoreEndpoint endpoint) throws IOException
 	{
-		return lookup(username, endpoint.getHiscoreURL());
-	}
-
-	private HiscoreResult lookup(String username, HttpUrl url) throws IOException
-	{
-		try (Response response = client.newCall(buildRequest(username, url)).execute())
+		try (Response response = client.newCall(buildRequest(username)).execute())
 		{
 			return processResponse(username, response);
 		}
@@ -79,7 +84,7 @@ public class HiscoreClient
 	{
 		CompletableFuture<HiscoreResult> future = new CompletableFuture<>();
 
-		client.newCall(buildRequest(username, endpoint.getHiscoreURL())).enqueue(new Callback()
+		client.newCall(buildRequest(username)).enqueue(new Callback()
 		{
 			@Override
 			public void onFailure(Call call, IOException e)
@@ -88,11 +93,15 @@ public class HiscoreClient
 			}
 
 			@Override
-			public void onResponse(Call call, Response response) throws IOException
+			public void onResponse(Call call, Response response)
 			{
 				try (response)
 				{
 					future.complete(processResponse(username, response));
+				}
+				catch (Exception e)
+				{
+					future.completeExceptionally(e);
 				}
 			}
 		});
@@ -100,14 +109,19 @@ public class HiscoreClient
 		return future;
 	}
 
-	private static Request buildRequest(String username, HttpUrl hiscoreUrl)
+	@VisibleForTesting
+	static HttpUrl lookupUrl(String username)
 	{
-		HttpUrl url = hiscoreUrl.newBuilder()
-			.addQueryParameter("player", username)
+		return HttpUrl.get(OldBlood.httpBase()).newBuilder()
+			.addPathSegments("api/hiscores/player")
+			.addPathSegment(username.replace('\u00A0', ' '))
 			.build();
+	}
 
+	private static Request buildRequest(String username)
+	{
+		HttpUrl url = lookupUrl(username);
 		log.debug("Built URL {}", url);
-
 		return new Request.Builder()
 			.url(url)
 			.build();
@@ -119,54 +133,86 @@ public class HiscoreClient
 		{
 			if (response.code() == 404)
 			{
-				return null;
+				return null; // not on the OldBlood hiscores
 			}
 
-			throw new IOException("Error retrieving data from hiscores: " + response);
+			throw new IOException("Error retrieving data from the OldBlood hiscores: " + response);
 		}
 
+		return parse(gson, username, response.body().charStream());
+	}
+
+	/**
+	 * Reads the server's answer. Skills RuneLite has no row for are skipped, and so are rows the
+	 * server doesn't send (OldBlood has no boss, clue or activity hiscores).
+	 */
+	@VisibleForTesting
+	static HiscoreResult parse(Gson gson, String username, Reader json) throws IOException
+	{
 		HiscoreResponse hiscoreResponse;
 		try
 		{
-			hiscoreResponse = gson.fromJson(response.body().charStream(), HiscoreResponse.class);
+			hiscoreResponse = gson.fromJson(json, HiscoreResponse.class);
 		}
-		catch (JsonSyntaxException ex)
+		catch (JsonParseException ex)
 		{
 			throw new IOException("Error deserializing hiscore response", ex);
 		}
 
-		if (hiscoreResponse == null)
+		if (hiscoreResponse == null || hiscoreResponse.skills == null)
 		{
-			throw new IOException("Error retrieving data from hiscores: " + response);
+			throw new IOException("Error retrieving data from the OldBlood hiscores: no skills in the answer");
 		}
 
-		Map<String, HiscoreSkill> skillMap = Arrays.stream(HiscoreSkill.values())
-			.collect(Collectors.toMap(HiscoreSkill::getName, Function.identity()));
-
-		ImmutableMap.Builder<HiscoreSkill, Skill> skills = ImmutableMap.builder();
-		for (HiscoreResponse.Skill skill : hiscoreResponse.skills)
+		Map<String, HiscoreSkill> byName = new HashMap<>();
+		for (HiscoreSkill s : HiscoreSkill.values())
 		{
-			HiscoreSkill s = skillMap.get(skill.name);
-			if (s == null)
+			if (s.getType() == HiscoreSkillType.SKILL || s.getType() == HiscoreSkillType.OVERALL)
 			{
-				log.debug("unknown skill in hiscore: {}", skill.name);
+				byName.put(key(s.getName()), s);
+			}
+		}
+
+		Map<HiscoreSkill, Skill> skills = new HashMap<>();
+		if (hiscoreResponse.overall != null)
+		{
+			skills.put(HiscoreSkill.OVERALL, new Skill(rank(hiscoreResponse.overall.rank), hiscoreResponse.overall.level, hiscoreResponse.overall.xp));
+		}
+		for (HiscoreResponse.Entry entry : hiscoreResponse.skills)
+		{
+			if (entry == null)
+			{
 				continue;
 			}
-
-			skills.put(s, new Skill(skill.rank, skill.level, skill.xp));
-		}
-		for (HiscoreResponse.Activity activity : hiscoreResponse.activities)
-		{
-			HiscoreSkill s = skillMap.get(activity.name);
+			HiscoreSkill s = byName.get(key(entry.label));
 			if (s == null)
 			{
-				log.debug("unknown activity in hiscore: {}", activity.name);
+				s = byName.get(key(entry.id));
+			}
+			if (s == null)
+			{
+				log.debug("unknown skill in hiscore: {} ({})", entry.label, entry.id);
 				continue;
 			}
-
-			skills.put(s, new Skill(activity.rank, (int) activity.score, -1L));
+			skills.put(s, new Skill(rank(entry.rank), entry.level, entry.xp));
 		}
 
-		return new HiscoreResult(username, skills.build());
+		String name = hiscoreResponse.name == null || hiscoreResponse.name.isEmpty() ? username : hiscoreResponse.name;
+		return new HiscoreResult(name, ImmutableMap.copyOf(skills), hiscoreResponse.mode, hiscoreResponse.account);
+	}
+
+	private static int rank(Integer rank)
+	{
+		return rank == null ? -1 : rank;
+	}
+
+	private static String key(String name)
+	{
+		if (name == null)
+		{
+			return "";
+		}
+		String k = name.toLowerCase(Locale.ROOT).replaceAll("[^a-z]", "");
+		return ALIASES.getOrDefault(k, k);
 	}
 }

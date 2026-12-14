@@ -23,10 +23,17 @@
  * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
+import java.security.MessageDigest
+
 // OldBlood.jar: no dependencies, Java 11+, the one oldblood.properties setting and the art bundled.
 plugins {
     java
 }
+
+// The launcher's own version: shown to players and written into bootstrap.json's "launcher" entry.
+// Launchers update themselves whenever the published OldBlood.jar differs from theirs (by SHA-256), so
+// bumping this is for people, not for the update check.
+val launcherVersion = "1.1"
 
 tasks.processResources {
     from(rootProject.file("oldblood.properties"))
@@ -40,5 +47,20 @@ tasks.jar {
     manifest {
         attributes["Main-Class"] = "oldblood.launcher.Launcher"
         attributes["Implementation-Title"] = "OldBlood launcher"
+        attributes["Implementation-Version"] = launcherVersion
+    }
+}
+
+// build/libs/OldBlood.json: { version, size, sha256 } of OldBlood.jar, for bootstrap.json (:client:oldbloodClientFiles).
+// The jar is reproducible (fixed timestamps and file order), so its SHA-256 only changes when the launcher does.
+tasks.register("oldbloodLauncherInfo") {
+    dependsOn(tasks.jar)
+    inputs.files(tasks.jar)
+    val info = layout.buildDirectory.file("libs/OldBlood.json")
+    outputs.file(info)
+    doLast {
+        val jar = tasks.jar.get().archiveFile.get().asFile
+        val sha = MessageDigest.getInstance("SHA-256").digest(jar.readBytes()).joinToString("") { "%02x".format(it) }
+        info.get().asFile.writeText("{\"version\": \"$launcherVersion\", \"size\": ${jar.length()}, \"sha256\": \"$sha\"}")
     }
 }

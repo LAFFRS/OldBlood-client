@@ -35,7 +35,9 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -59,16 +61,30 @@ import javax.swing.SwingUtilities;
  * for bootstrap.json, downloads the client jars that are new or changed into
  * .runelite/oldblood/repository (each checked against its SHA-256), and starts the client.
  * When the server can't be reached it starts the copy it has, if it has a complete one.
+ *
+ * It also keeps itself up to date: bootstrap.json's "launcher" entry is the published OldBlood.jar's
+ * SHA-256. When that differs from this jar, the new one is downloaded (and checked) into
+ * .runelite/oldblood/launcher and started with --oldblood-replace; this one closes, and the new one
+ * copies itself over the old OldBlood.jar (Windows keeps a running jar locked, so it waits for this
+ * one to close first), then carries on as usual. Any failure here just keeps the current launcher.
  */
 public final class Launcher
 {
-	static final String VERSION = "1.0";
+	/** From the jar's manifest (oldblood-launcher/build.gradle.kts). */
+	static final String VERSION = Launcher.class.getPackage().getImplementationVersion() == null
+		? "dev" : Launcher.class.getPackage().getImplementationVersion();
+	/** Launcher-only arguments a launcher gives the new launcher it starts after updating itself. */
+	private static final String REPLACE_ARG = "--oldblood-replace=";
+	private static final String WAIT_ARG = "--oldblood-wait=";
 
 	/** -Doldblood.home=folder keeps everything (the client's .runelite too) in that folder: a portable install or a test. */
 	private static final String HOME = System.getProperty("oldblood.home", System.getProperty("user.home"));
 	private static final File DIR = new File(new File(HOME, ".runelite"), "oldblood");
 	private static final File REPO = new File(DIR, "repository");
 	private static final File SAVED_BOOTSTRAP = new File(DIR, "bootstrap.json");
+	/** New launchers, downloaded and checked, before they take OldBlood.jar's place. */
+	private static final File LAUNCHERS = new File(DIR, "launcher");
+	private static final File LOG = new File(DIR, "launcher.log");
 
 	private static JFrame frame;
 	private static JLabel label;
@@ -92,8 +108,28 @@ public final class Launcher
 		}
 	}
 
-	private static void run(String[] args) throws Exception
+	private static void run(String[] allArgs) throws Exception
 	{
+		String replace = null;
+		long waitFor = -1;
+		List<String> passOn = new ArrayList<>();
+		for (String arg : allArgs)
+		{
+			if (arg.startsWith(REPLACE_ARG))
+			{
+				replace = arg.substring(REPLACE_ARG.length());
+			}
+			else if (arg.startsWith(WAIT_ARG))
+			{
+				waitFor = Long.parseLong(arg.substring(WAIT_ARG.length()));
+			}
+			else
+			{
+				passOn.add(arg);
+			}
+		}
+		String[] args = passOn.toArray(new String[0]);
+
 		String spec = System.getProperty("java.specification.version", "1.8");
 		int major = spec.startsWith("1.") ? 8 : Integer.parseInt(spec.split("\\.")[0]);
 		if (major < 11)
@@ -118,6 +154,10 @@ public final class Launcher
 
 		SwingUtilities.invokeAndWait(Launcher::window);
 		REPO.mkdirs();
+		if (replace != null)
+		{
+			finishSelfUpdate(new File(replace), waitFor);
+		}
 
 		Map<String, Object> boot;
 		boolean online;
@@ -137,6 +177,11 @@ public final class Launcher
 			}
 			boot = asMap(Json.parse(new String(Files.readAllBytes(SAVED_BOOTSTRAP.toPath()), StandardCharsets.UTF_8)));
 			online = false;
+		}
+
+		if (online && replace == null)
+		{
+			selfUpdate(boot, base, args); // returns only when this launcher is the one to carry on
 		}
 
 		List<Map<String, Object>> artifacts = new ArrayList<>();
@@ -217,7 +262,173 @@ public final class Launcher
 		startClient(boot, artifacts, host, httpPort, args);
 	}
 
-	private static void startClient(Map<String, Object> boot, List<Map<String, Object>> artifacts, String host, String httpPort, String[] launcherArgs) throws Exception
+	/**
+	 * If the server's launcher differs from this one: fetch it (or reuse a checked copy), start it with
+	 * --oldblood-replace=this jar, and close. Returns when this launcher should carry on: it is up to
+	 * date, it isn't running from a jar, or anything went wrong (logged in launcher.log).
+	 */
+	private static void selfUpdate(Map<String, Object> boot, String base, String[] args)
+	{
+		try
+		{
+			if (!(boot.get("launcher") instanceof Map))
+			{
+				return;
+			}
+			String want = String.valueOf(asMap(boot.get("launcher")).get("sha256")).toLowerCase();
+			File self = selfJar();
+			if (!want.matches("[0-9a-f]{64}") || self == null)
+			{
+				return;
+			}
+			if (sha256(self).equals(want))
+			{
+				deleteStaged(null);
+				return;
+			}
+
+			LAUNCHERS.mkdirs();
+			File staged = new File(LAUNCHERS, "OldBlood-" + want.substring(0, 16) + ".jar");
+			if (!staged.isFile() || !sha256(staged).equals(want))
+			{
+				status("Updating the launcher...");
+				byte[] data = fetchTo(base + "/api/client-files/launcher", -1, -1);
+				if (!hex(MessageDigest.getInstance("SHA-256").digest(data)).equals(want))
+				{
+					log("launcher update skipped: the downloaded OldBlood.jar doesn't match bootstrap.json");
+					return;
+				}
+				File tmp = new File(LAUNCHERS, staged.getName() + ".part");
+				Files.write(tmp.toPath(), data);
+				Files.move(tmp.toPath(), staged.toPath(), StandardCopyOption.REPLACE_EXISTING);
+			}
+			deleteStaged(staged);
+
+			List<String> command = new ArrayList<>();
+			command.add(javaExe().getAbsolutePath());
+			for (String key : System.getProperties().stringPropertyNames())
+			{
+				if (key.startsWith("oldblood."))
+				{
+					command.add("-D" + key + "=" + System.getProperty(key));
+				}
+			}
+			command.add("-jar");
+			command.add(staged.getAbsolutePath());
+			command.add(REPLACE_ARG + self.getAbsolutePath());
+			command.add(WAIT_ARG + ProcessHandle.current().pid());
+			for (String arg : args)
+			{
+				command.add(arg);
+			}
+			new ProcessBuilder(command).directory(DIR).redirectErrorStream(true)
+				.redirectOutput(ProcessBuilder.Redirect.appendTo(LOG)).start();
+			log("launcher " + VERSION + " (" + self + ") is out of date: started the new one, " + staged.getName());
+			SwingUtilities.invokeLater(() -> frame.dispose());
+			System.exit(0);
+		}
+		catch (Exception e)
+		{
+			log("launcher update skipped: " + e);
+		}
+	}
+
+	/** In the new launcher: once the old one has closed, put this jar where the old OldBlood.jar is. */
+	private static void finishSelfUpdate(File target, long oldPid)
+	{
+		status("Updating the launcher...");
+		try
+		{
+			if (oldPid > 0)
+			{
+				ProcessHandle.of(oldPid).ifPresent(old ->
+				{
+					try
+					{
+						old.onExit().get(30, TimeUnit.SECONDS);
+					}
+					catch (Exception stillRunning)
+					{
+						// try anyway; the copy below retries
+					}
+				});
+			}
+			File self = selfJar();
+			if (self == null)
+			{
+				return;
+			}
+			File tmp = new File(target.getAbsoluteFile().getParentFile(), target.getName() + ".new");
+			IOException last = null;
+			for (int attempt = 0; attempt < 20; attempt++)
+			{
+				try
+				{
+					Files.copy(self.toPath(), tmp.toPath(), StandardCopyOption.REPLACE_EXISTING);
+					Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+					log("launcher updated to " + VERSION + ": " + target);
+					return;
+				}
+				catch (IOException e)
+				{
+					last = e;
+					Thread.sleep(500);
+				}
+			}
+			tmp.delete();
+			log("could not replace " + target + " (" + last + "); this start uses the new launcher anyway");
+		}
+		catch (Exception e)
+		{
+			log("could not replace " + target + ": " + e);
+		}
+	}
+
+	/** Deletes downloaded launchers in .runelite/oldblood/launcher except keep (when not null). */
+	private static void deleteStaged(File keep)
+	{
+		File[] files = LAUNCHERS.listFiles();
+		if (files != null)
+		{
+			for (File f : files)
+			{
+				if (keep == null || !f.getName().equals(keep.getName()))
+				{
+					f.delete();
+				}
+			}
+		}
+	}
+
+	/** The jar this launcher runs from, or null (e.g. started from a classes folder). */
+	private static File selfJar()
+	{
+		try
+		{
+			File f = new File(Launcher.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+			return f.isFile() && f.getName().toLowerCase().endsWith(".jar") ? f : null;
+		}
+		catch (Exception e)
+		{
+			return null;
+		}
+	}
+
+	private static void log(String text)
+	{
+		try
+		{
+			DIR.mkdirs();
+			Files.write(LOG.toPath(), (LocalDateTime.now().withNano(0) + " " + text + System.lineSeparator()).getBytes(StandardCharsets.UTF_8),
+				StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+		}
+		catch (IOException ignored)
+		{
+			// logging must never stop the game starting
+		}
+	}
+
+	private static File javaExe()
 	{
 		String bin = System.getProperty("java.home") + File.separator + "bin" + File.separator;
 		File java = new File(bin + "javaw.exe");
@@ -229,6 +440,12 @@ public final class Launcher
 		{
 			java = new File(bin + "java");
 		}
+		return java;
+	}
+
+	private static void startClient(Map<String, Object> boot, List<Map<String, Object>> artifacts, String host, String httpPort, String[] launcherArgs) throws Exception
+	{
+		File java = javaExe();
 
 		StringBuilder cp = new StringBuilder();
 		for (Map<String, Object> a : artifacts)

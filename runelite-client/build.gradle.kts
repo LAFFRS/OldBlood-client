@@ -189,10 +189,13 @@ tasks.processResources {
 val oldbloodClientFiles = tasks.register("oldbloodClientFiles") {
     group = BasePlugin.BUILD_GROUP
     description = "Builds the OldBlood client files the launcher downloads"
-    dependsOn(tasks.jar, configurations.runtimeClasspath)
+    dependsOn(tasks.jar, configurations.runtimeClasspath, ":launcher:oldbloodLauncherInfo")
     val outDir = layout.buildDirectory.dir("oldblood/client")
+    // OldBlood.jar's { version, size, sha256 }: launchers compare themselves with it and update themselves.
+    val launcherInfo = rootProject.file("oldblood-launcher/build/libs/OldBlood.json")
     inputs.files(tasks.jar)
     inputs.files(configurations.runtimeClasspath)
+    inputs.file(launcherInfo)
     outputs.dir(outDir)
     doLast {
         val out = outDir.get().asFile
@@ -219,6 +222,7 @@ val oldbloodClientFiles = tasks.register("oldbloodClientFiles") {
             "  \"mainClass\": \"net.runelite.client.RuneLite\",\n" +
             "  \"jvmArgs\": [\"-Xmx768m\", \"-Xss2m\", \"-XX:CompileThreshold=1500\", \"-Dsun.java2d.noddraw=true\"],\n" +
             "  \"clientArgs\": [],\n" +
+            "  \"launcher\": ${launcherInfo.readText().trim()},\n" +
             "  \"artifacts\": [\n$artifacts\n  ]\n" +
             "}\n")
         logger.lifecycle("OldBlood client files: ${jars.size} jars in $out")
