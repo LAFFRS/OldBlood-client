@@ -40,12 +40,14 @@ import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
 import net.runelite.api.Hitsplat;
+import net.runelite.api.ItemComposition;
 import net.runelite.api.Player;
 import net.runelite.api.Skill;
 import net.runelite.api.events.BeforeRender;
 import net.runelite.api.events.CommandExecuted;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.HitsplatApplied;
+import net.runelite.api.events.PostItemComposition;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.VarbitID;
 import net.runelite.api.widgets.Widget;
@@ -63,6 +65,8 @@ import net.runelite.client.ui.overlay.OverlayManager;
  * OldBlood's display options, from the old OldBlood client and the browser client: pre-EoC (Necrotic)
  * health bars, x10 hitsplats and HP orb (667 "Constitution"), and pre-EoC hit marks. Everything is drawn
  * on this player's screen only; damage, HP, max hits and every interface stay as they are.
+ * Also always: the Minigame Teleport spell shows as OldBlood's "Teleports" spell (it opens the server's
+ * OldBlood Teleports menu), as the browser client's teleportsSpell.ts does.
  */
 @Slf4j
 @PluginDescriptor(
@@ -86,6 +90,20 @@ public class OldBloodPlugin extends Plugin
 		private final int spriteId;
 		private final String fileName;
 	}
+
+	/** Minigame Teleport's spell obj in each spellbook: standard, ancient, lunar, arceuus. */
+	static final int[] TELEPORTS_SPELL_OBJS = {33138, 33139, 33140, 33141};
+	/** Spell obj params: name, description, icon sprites (on, off, large on, large off). */
+	static final int PARAM_NAME = 601;
+	static final int PARAM_DESCRIPTION = 602;
+	static final int[] PARAM_SPRITES = {597, 598};
+	static final int[] PARAM_SPRITES_LARGE = {599, 600};
+	/** The Ourania Teleport icon (a gold-ringed portal), small and large; "off" uses it too (no cooldown). */
+	static final int TELEPORTS_ICON = 586;
+	static final int TELEPORTS_ICON_LARGE = 1981;
+	static final String TELEPORTS_NAME = "Teleports";
+	static final String TELEPORTS_DESCRIPTION = "Opens the Teleports menu: training spots, Slayer, bosses, minigames, "
+		+ "skilling, cities and the Wilderness. Requires no runes.";
 
 	@Inject
 	private Client client;
@@ -123,7 +141,40 @@ public class OldBloodPlugin extends Plugin
 	protected void startUp()
 	{
 		overlayManager.add(hitOverlay);
-		clientThread.invoke(this::applyBars);
+		clientThread.invoke(() ->
+		{
+			applyBars();
+			client.getItemCompositionCache().reset(); // reload the spell objs with the Teleports params
+		});
+	}
+
+	/** The Minigame Teleport spell becomes OldBlood's Teleports spell, in every spellbook. */
+	@Subscribe
+	public void onPostItemComposition(PostItemComposition event)
+	{
+		ItemComposition item = event.getItemComposition();
+		for (int id : TELEPORTS_SPELL_OBJS)
+		{
+			if (item.getId() == id)
+			{
+				teleportsSpell(item);
+				return;
+			}
+		}
+	}
+
+	static void teleportsSpell(ItemComposition item)
+	{
+		item.setValue(PARAM_NAME, TELEPORTS_NAME);
+		item.setValue(PARAM_DESCRIPTION, TELEPORTS_DESCRIPTION);
+		for (int p : PARAM_SPRITES)
+		{
+			item.setValue(p, TELEPORTS_ICON);
+		}
+		for (int p : PARAM_SPRITES_LARGE)
+		{
+			item.setValue(p, TELEPORTS_ICON_LARGE);
+		}
 	}
 
 	@Override

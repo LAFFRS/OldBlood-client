@@ -30,7 +30,7 @@ import net.runelite.client.config.ConfigItem;
 
 /**
  * OldBlood's display options (the old OldBlood client's "oldblood" group, same keys). They change only
- * what this player sees; damage, HP and the game are unchanged. Also switched with ::hpbars, ::x10 and
+ * what this player sees; damage, HP and the game are unchanged. All on by default (the owner's choice). Also switched with ::hpbars, ::x10 and
  * ::oldhits in chat (::oldblood lists them).
  */
 @ConfigGroup(OldBloodConfig.GROUP)
@@ -46,7 +46,7 @@ public interface OldBloodConfig extends Config
 	)
 	default boolean necroticBars()
 	{
-		return false;
+		return true;
 	}
 
 	@ConfigItem(
@@ -57,7 +57,7 @@ public interface OldBloodConfig extends Config
 	)
 	default boolean x10()
 	{
-		return false;
+		return true;
 	}
 
 	@ConfigItem(
@@ -68,6 +68,6 @@ public interface OldBloodConfig extends Config
 	)
 	default boolean oldHits()
 	{
-		return false;
+		return true;
 	}
 }
