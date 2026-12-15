@@ -129,7 +129,16 @@ class OldHitOverlay extends Overlay
 			{
 				continue;
 			}
-			Point at = mark.actor.getCanvasTextLocation(g, "", mark.actor.getLogicalHeight() / 2);
+			Point at;
+			try
+			{
+				at = mark.actor.getCanvasTextLocation(g, "", mark.actor.getLogicalHeight() / 2);
+			}
+			catch (RuntimeException e)
+			{
+				it.remove(); // the actor is gone
+				continue;
+			}
 			if (at == null)
 			{
 				continue;

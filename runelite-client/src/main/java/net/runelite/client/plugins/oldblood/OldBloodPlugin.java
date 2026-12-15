@@ -155,6 +155,18 @@ public class OldBloodPlugin extends Plugin
 	@Subscribe
 	public void onPostItemComposition(PostItemComposition event)
 	{
+		try
+		{
+			handlePostItemComposition(event);
+		}
+		catch (RuntimeException | LinkageError e)
+		{
+			log.warn("OldBlood: {} failed", "onPostItemComposition", e); // never let a display option break the game
+		}
+	}
+
+	private void handlePostItemComposition(PostItemComposition event)
+	{
 		ItemComposition item = event.getItemComposition();
 		for (int id : TELEPORTS_SPELL_OBJS)
 		{
@@ -195,6 +207,18 @@ public class OldBloodPlugin extends Plugin
 	@Subscribe
 	public void onConfigChanged(ConfigChanged event)
 	{
+		try
+		{
+			handleConfigChanged(event);
+		}
+		catch (RuntimeException | LinkageError e)
+		{
+			log.warn("OldBlood: {} failed", "onConfigChanged", e); // never let a display option break the game
+		}
+	}
+
+	private void handleConfigChanged(ConfigChanged event)
+	{
 		if (!OldBloodConfig.GROUP.equals(event.getGroup()))
 		{
 			return;
@@ -216,6 +240,18 @@ public class OldBloodPlugin extends Plugin
 	@Subscribe
 	public void onGameStateChanged(GameStateChanged event)
 	{
+		try
+		{
+			handleGameStateChanged(event);
+		}
+		catch (RuntimeException | LinkageError e)
+		{
+			log.warn("OldBlood: {} failed", "onGameStateChanged", e); // never let a display option break the game
+		}
+	}
+
+	private void handleGameStateChanged(GameStateChanged event)
+	{
 		if (event.getGameState() != GameState.LOGGED_IN)
 		{
 			hitOverlay.clear();
@@ -223,13 +259,38 @@ public class OldBloodPlugin extends Plugin
 		else if (!hintShown)
 		{
 			hintShown = true;
-			clientThread.invokeLater(() -> say("OldBlood options (health bars, x10 hits, old hitsplats): right-click the Settings button, or type ::oldblood."));
+			// once the local player exists (other plugins read it when a chat message arrives)
+			clientThread.invokeLater(() ->
+			{
+				if (client.getGameState() != GameState.LOGGED_IN)
+				{
+					return true;
+				}
+				if (client.getLocalPlayer() == null)
+				{
+					return false;
+				}
+				say("OldBlood options (health bars, x10 hits, old hitsplats): right-click the Settings button, or type ::oldblood.");
+				return true;
+			});
 		}
 	}
 
 	/** The old OldBlood client's in-game options: right-click the Settings button to switch them. */
 	@Subscribe
 	public void onMenuOpened(MenuOpened event)
+	{
+		try
+		{
+			handleMenuOpened(event);
+		}
+		catch (RuntimeException | LinkageError e)
+		{
+			log.warn("OldBlood: {} failed", "onMenuOpened", e); // never let a display option break the game
+		}
+	}
+
+	private void handleMenuOpened(MenuOpened event)
 	{
 		boolean settings = false;
 		for (MenuEntry e : event.getMenuEntries())
@@ -271,6 +332,18 @@ public class OldBloodPlugin extends Plugin
 	/** ::hpbars, ::x10, ::oldhits flip their option; ::oldblood lists them. Never sent to the server. */
 	@Subscribe
 	public void onCommandExecuted(CommandExecuted event)
+	{
+		try
+		{
+			handleCommandExecuted(event);
+		}
+		catch (RuntimeException | LinkageError e)
+		{
+			log.warn("OldBlood: {} failed", "onCommandExecuted", e); // never let a display option break the game
+		}
+	}
+
+	private void handleCommandExecuted(CommandExecuted event)
 	{
 		String command = event.getCommand().toLowerCase();
 		String[][] toggles = {
@@ -346,6 +419,18 @@ public class OldBloodPlugin extends Plugin
 	@Subscribe
 	public void onBeforeRender(BeforeRender event)
 	{
+		try
+		{
+			handleBeforeRender(event);
+		}
+		catch (RuntimeException | LinkageError e)
+		{
+			log.warn("OldBlood: {} failed", "onBeforeRender", e); // never let a display option break the game
+		}
+	}
+
+	private void handleBeforeRender(BeforeRender event)
+	{
 		if (!config.x10() || client.getGameState() != GameState.LOGGED_IN)
 		{
 			return;
@@ -387,6 +472,18 @@ public class OldBloodPlugin extends Plugin
 	 */
 	@Subscribe
 	public void onHitsplatApplied(HitsplatApplied event)
+	{
+		try
+		{
+			handleHitsplatApplied(event);
+		}
+		catch (RuntimeException | LinkageError e)
+		{
+			log.warn("OldBlood: {} failed", "onHitsplatApplied", e); // never let a display option break the game
+		}
+	}
+
+	private void handleHitsplatApplied(HitsplatApplied event)
 	{
 		boolean x10 = config.x10();
 		boolean old = config.oldHits();
