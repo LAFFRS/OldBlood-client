@@ -82,6 +82,11 @@ Copy the jar first and the json last: the json is what tells players a new versi
   game only starts when its address is a Jagex domain, 192.168.1.x or 127.0.0.1 ("invalidhost"), so a real
   server's IP was refused. In the class holding that check, "127.0.0.1" becomes "", which every address
   ends with. No RSProx, hosts file or admin rights needed.
+  It also lets animations whose frames sit in groups above 32767 play: the client split frame ids with
+  `id >> 16`, so such a group went negative and the game crashed ("Cannot read the array length",
+  error_game_crash) the moment one played, e.g. the Chaotic and pre-EoC crossbows' attack (seq 24230,
+  frame group 46965). Where that shift feeds the frame loader, `ishr` becomes `iushr` (35 sites in classes
+  od, abf and nn; the log says how many in which class).
 - `client/ui/ClientUI.java`, `client/rs/RSAppletStub.java`: if the game ever fails to start, players get an
   OldBlood error dialog instead of a silent crash.
 - `client/RuntimeConfigLoader.java`: doesn't fetch RuneLite's live runtime config. It carries Jagex outage

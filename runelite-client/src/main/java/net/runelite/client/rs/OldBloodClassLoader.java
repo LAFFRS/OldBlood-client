@@ -48,9 +48,16 @@ import lombok.extern.slf4j.Slf4j;
  * save them ("[cache io] IllegalArgumentException: 2,10,..."). Revision 243's disk store constructor is
  * {@code vn(int, abm, abm, int)}; the 1000000 passed to it is changed in the classes that call it (each uses
  * that constant only there).</li>
+ * <li>animation frame groups above 32767 load. The client splits a frame id with {@code id >> 16}, which
+ * turns a group of 32768 or more negative; its frame loader then finds no such group and the game
+ * crashed ("Cannot read the array length", error_game_crash). OldBlood's cache keeps imported animations'
+ * frames in high groups (the Chaotic and pre-EoC crossbows' attack, seq 24230, uses group 46965). Where
+ * that shifted value goes straight to the frame loader ({@code vq.al(II)} or RuneLite's {@code fg.xt(I)}
+ * wrapper), the {@code ishr} becomes {@code iushr}: one opcode byte each, the same for every group below
+ * 32768.</li>
  * </ul>
  * The host comes from the jav_config's codebase, which {@link ClientLoader} points at the OldBlood host.
- * Only constant-pool entries change, so the bytecode itself is untouched. Every other class (RuneLite,
+ * Apart from the frame-group shifts, only constant-pool entries change. Every other class (RuneLite,
  * the RuneLite API, Jagex's public interfaces) still comes from the parent loader.
  */
 @Slf4j
@@ -72,6 +79,11 @@ class OldBloodClassLoader extends ClassLoader
 	private final AtomicInteger portPatches = new AtomicInteger();
 	private final AtomicInteger hostPatches = new AtomicInteger();
 	private final AtomicInteger diskStorePatches = new AtomicInteger();
+	private final AtomicInteger frameGroupPatches = new AtomicInteger();
+
+	/** Revision 243's frame loader and RuneLite's wrapper of it: owner, name, descriptor. */
+	private static final String[][] FRAME_LOADERS = {{"vq", "al", "(II)Lfg;"}, {"fg", "xt", "(I)Lfg;"}};
+	private static final int BIPUSH = 0x10, LDC = 0x12, LDC_W = 0x13, ISHR = 0x7a, IUSHR = 0x7c, INVOKESTATIC = 0xb8;
 
 	static
 	{
@@ -114,7 +126,8 @@ class OldBloodClassLoader extends ClassLoader
 				int keysBefore = modulusPatches.get();
 				int hostsBefore = hostPatches.get();
 				int storesBefore = diskStorePatches.get();
-				byte[] patched = patch(original);
+				int framesBefore = frameGroupPatches.get();
+				byte[] patched = patchFrameGroups(patch(original));
 				if (modulusPatches.get() != keysBefore)
 				{
 					log.info("OldBlood: login key set in client class {}", name);
@@ -126,6 +139,10 @@ class OldBloodClassLoader extends ClassLoader
 				if (diskStorePatches.get() != storesBefore)
 				{
 					log.info("OldBlood: disk cache group limit raised in client class {}", name);
+				}
+				if (frameGroupPatches.get() != framesBefore)
+				{
+					log.info("OldBlood: {} animation frame group shift(s) unsigned in client class {}", frameGroupPatches.get() - framesBefore, name);
 				}
 				c = defineClass(name, patched, 0, patched.length);
 			}
@@ -155,6 +172,132 @@ class OldBloodClassLoader extends ClassLoader
 	int getDiskStorePatches()
 	{
 		return diskStorePatches.get();
+	}
+
+	int getFrameGroupPatches()
+	{
+		return frameGroupPatches.get();
+	}
+
+	/**
+	 * {@code bipush 16; ishr} straight before a call to a frame loader (with at most one ldc of its
+	 * opaque argument between) becomes {@code bipush 16; iushr}. Returns the input when nothing matched.
+	 */
+	byte[] patchFrameGroups(byte[] b)
+	{
+		try
+		{
+			int count = ((b[8] & 0xff) << 8) | (b[9] & 0xff);
+			String[] utf8 = new String[count];
+			int[] a = new int[count];
+			int[] c = new int[count];
+			int[] tags = new int[count];
+			int pos = 10;
+			for (int i = 1; i < count; i++)
+			{
+				int tag = b[pos] & 0xff;
+				tags[i] = tag;
+				switch (tag)
+				{
+					case 1:
+					{
+						int len = u2(b, pos + 1);
+						utf8[i] = new String(b, pos + 3, len, StandardCharsets.UTF_8);
+						pos += 3 + len;
+						break;
+					}
+					case 7:
+					case 8:
+					case 16:
+					case 19:
+					case 20:
+						a[i] = u2(b, pos + 1);
+						pos += 3;
+						break;
+					case 9:
+					case 10:
+					case 11:
+					case 12:
+						a[i] = u2(b, pos + 1);
+						c[i] = u2(b, pos + 3);
+						pos += 5;
+						break;
+					case 3:
+					case 4:
+					case 17:
+					case 18:
+						pos += 5;
+						break;
+					case 5:
+					case 6:
+						pos += 9;
+						i++;
+						break;
+					case 15:
+						pos += 4;
+						break;
+					default:
+						throw new IllegalStateException("unknown constant pool tag " + tag);
+				}
+			}
+			byte[] out = null;
+			for (int i = 1; i < count; i++)
+			{
+				if (tags[i] != 10 || tags[a[i]] != 7 || tags[c[i]] != 12 || !isFrameLoader(utf8[a[a[i]]], utf8[a[c[i]]], utf8[c[c[i]]]))
+				{
+					continue;
+				}
+				for (int at = pos; at + 6 <= b.length; at++)
+				{
+					if ((b[at] & 0xff) != BIPUSH || b[at + 1] != 16 || (b[at + 2] & 0xff) != ISHR)
+					{
+						continue;
+					}
+					int call = at + 3;
+					int op = b[call] & 0xff;
+					if (op == LDC)
+					{
+						call += 2;
+					}
+					else if (op == LDC_W)
+					{
+						call += 3;
+					}
+					if (call + 3 <= b.length && (b[call] & 0xff) == INVOKESTATIC && u2(b, call + 1) == i)
+					{
+						if (out == null)
+						{
+							out = b.clone();
+						}
+						out[at + 2] = (byte) IUSHR;
+						frameGroupPatches.incrementAndGet();
+					}
+				}
+			}
+			return out == null ? b : out;
+		}
+		catch (RuntimeException e)
+		{
+			log.warn("unable to patch a client class's frame groups, loading it without", e);
+			return b;
+		}
+	}
+
+	private static boolean isFrameLoader(String owner, String name, String descriptor)
+	{
+		for (String[] loader : FRAME_LOADERS)
+		{
+			if (loader[0].equals(owner) && loader[1].equals(name) && loader[2].equals(descriptor))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static int u2(byte[] b, int off)
+	{
+		return ((b[off] & 0xff) << 8) | (b[off + 1] & 0xff);
 	}
 
 	/**
