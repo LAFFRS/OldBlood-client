@@ -49,6 +49,8 @@ java {
 dependencies {
     api("net.runelite:runelite-api:${project.version}")
     implementation(project(":jshell"))
+    // OldBlood Voice: Opus voice frames, the same codec the browser uses through WebCodecs.
+    implementation(libs.concentus)
     runtimeOnly("net.runelite:injected-client:${project.version}")
 
     api(libs.rl.http.api)

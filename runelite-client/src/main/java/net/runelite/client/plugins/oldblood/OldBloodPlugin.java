@@ -35,6 +35,7 @@ import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Actor;
+import net.runelite.api.ChatLineBuffer;
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
@@ -45,6 +46,7 @@ import net.runelite.api.MenuEntry;
 import net.runelite.api.Player;
 import net.runelite.api.Skill;
 import net.runelite.api.events.BeforeRender;
+import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.CommandExecuted;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.HitsplatApplied;
@@ -125,6 +127,9 @@ public class OldBloodPlugin extends Plugin
 
 	@Inject
 	private OverlayManager overlayManager;
+
+	@Inject
+	private VoiceKeys voiceKeys;
 
 	/** The game frames' top-level groups (fixed, resizable, resizable bottom line): their Settings button. */
 	static final int[] FRAME_GROUPS = {548, 161, 164};
@@ -252,6 +257,10 @@ public class OldBloodPlugin extends Plugin
 
 	private void handleGameStateChanged(GameStateChanged event)
 	{
+		if (event.getGameState() == GameState.LOGIN_SCREEN || event.getGameState() == GameState.HOPPING)
+		{
+			voiceKeys.set(null); // ended with the login; the next world sends its own, if it has voice
+		}
 		if (event.getGameState() != GameState.LOGGED_IN)
 		{
 			hitOverlay.clear();
@@ -273,6 +282,39 @@ public class OldBloodPlugin extends Plugin
 				say("OldBlood options (health bars, x10 hits, old hitsplats): right-click the Settings button, or type ::oldblood.");
 				return true;
 			});
+		}
+	}
+
+	/**
+	 * On a world with voice chat the server sends this login's voice key as a game message: it is
+	 * kept for OldBlood Voice (which may be switched on later) and taken out of the chatbox here,
+	 * in the plugin that is always on, so nobody sees it whether they use voice or not.
+	 */
+	@Subscribe
+	public void onChatMessage(ChatMessage event)
+	{
+		try
+		{
+			if (event.getType() != ChatMessageType.GAMEMESSAGE)
+			{
+				return;
+			}
+			String key = VoiceProtocol.keyFromMessage(event.getMessage());
+			if (key == null)
+			{
+				return;
+			}
+			voiceKeys.set(key);
+			ChatLineBuffer buffer = client.getChatLineMap().get(ChatMessageType.GAMEMESSAGE.getType());
+			if (buffer != null)
+			{
+				buffer.removeMessageNode(event.getMessageNode());
+				client.refreshChat();
+			}
+		}
+		catch (RuntimeException | LinkageError e)
+		{
+			log.warn("OldBlood: {} failed", "onChatMessage", e); // never let a display option break the game
 		}
 	}
 
