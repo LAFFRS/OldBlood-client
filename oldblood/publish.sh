@@ -46,6 +46,10 @@ fi
 cp "$BUILT"/repository/*.jar "$NEXT/client/repository/"
 cp "$BUILT/bootstrap.json" "$NEXT/client/bootstrap.json"
 cp "$LAUNCHER" "$NEXT/OldBlood.jar"
+# OldBlood.exe with its own Java (oldblood/build-windows.ps1), when this build made one; otherwise the
+# published zip was carried over above.
+WINDOWS_ZIP=oldblood-launcher/build/windows/OldBlood-Windows.zip
+if [ -f "$WINDOWS_ZIP" ]; then cp "$WINDOWS_ZIP" "$NEXT/OldBlood-Windows.zip"; fi
 
 if [ -n "$HD_DIST" ]; then
   if [ -f "$HD_DIST/oldblood-hd.jar" ] && [ -f "$HD_DIST/oldblood-hd.json" ]; then

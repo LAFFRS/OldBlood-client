@@ -50,6 +50,12 @@ bash oldblood/publish.sh            # copies everything into server/data/client-
   when `oldblood-hd.jar` matches `oldblood-hd.json`'s sha256. Pass `""` to leave HD alone. It is safe
   while the server runs. Players get the new client the next time they start the launcher, and the new
   HD the next time they switch it on.
+- `oldblood/build-windows.ps1` (PowerShell, JDK 21+) makes `oldblood-launcher/build/windows/OldBlood-Windows.zip`:
+  an `OldBlood` folder with `OldBlood.exe`, the launcher and a cut-down Java 21 (`runtime\`), about 46 MB. It is
+  for players whose Java is too old (java.com's "latest" is still Java 8, which gives "A Java Exception has
+  occurred"): they unzip it and double-click `OldBlood.exe`. The launcher inside keeps itself up to date and starts
+  the client with the bundled Java. Built with jlink and jpackage, no WiX, so it is a zip rather than an installer.
+  `publish.sh` copies it into client-files when the build made one; the VPS builds it after every client build.
 
 ## OldBlood HD files
 
@@ -64,7 +70,7 @@ Copy the jar first and the json last: the json is what tells players a new versi
 
 ## What the server serves (`server/plugins/oldblood/clientfiles`)
 
-`/api/client-files` on the game port: `launcher` (OldBlood.jar for players), `bootstrap`,
+`/api/client-files` on the game port: `launcher` (OldBlood.jar for players), `windows` (OldBlood-Windows.zip), `bootstrap`,
 `repository/<jar>`, `gateway` (`{ port, modulus }`; only the gateway key's public modulus is read), and
 `hd/manifest` / `hd/jar`. The jars are streamed through the content API's file answers
 (`ContentApi.file`), which needed an engine change, so this needs a server restart to go live.
