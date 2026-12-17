@@ -34,7 +34,8 @@ enum VoiceMode
 {
 	OFF("off", "Off", "ff0000"),
 	NEARBY("nearby", "Nearby", "00ff00"),
-	CLAN("clan", "Clan", "00ffff");
+	CLAN("clan", "Clan", "00ffff"),
+	FRIENDS("friends", "Friends", "ff9900");
 
 	/** The name on the voice socket. */
 	private final String wire;

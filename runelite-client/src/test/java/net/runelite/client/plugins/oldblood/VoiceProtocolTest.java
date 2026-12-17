@@ -84,7 +84,9 @@ public class VoiceProtocolTest
 	{
 		assertEquals(VoiceMode.NEARBY, VoiceMode.OFF.next());
 		assertEquals(VoiceMode.CLAN, VoiceMode.NEARBY.next());
-		assertEquals(VoiceMode.OFF, VoiceMode.CLAN.next());
+		assertEquals(VoiceMode.FRIENDS, VoiceMode.CLAN.next());
+		assertEquals(VoiceMode.OFF, VoiceMode.FRIENDS.next());
+		assertEquals("friends", VoiceMode.FRIENDS.getWire());
 		assertEquals(1f, VoiceProtocol.volume(1), 0f);
 		assertEquals(0f, VoiceProtocol.volume(15), 0f);
 		assertTrue(VoiceProtocol.volume(5) > VoiceProtocol.volume(10));

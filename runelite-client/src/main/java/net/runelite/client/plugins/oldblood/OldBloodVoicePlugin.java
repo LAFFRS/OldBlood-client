@@ -56,15 +56,17 @@ import okhttp3.OkHttpClient;
  * Voice chat through the game server (Relay.VoiceChat.js), the twin of the browser client's Voice
  * Chat plugin: the chatbox's Report button becomes the voice button once the world sends a voice
  * key, and a click cycles Off → Nearby (players close by, fading with distance) → Clan (your clan's
- * channel, anywhere) → Off. The key arrives as a hidden game message the OldBlood plugin keeps
+ * channel, anywhere) → Friends (your friends chat channel, anywhere) → Off. The key arrives as a
+ * hidden game message the OldBlood plugin keeps
  * (VoiceKeys).
  */
 @Slf4j
 @PluginDescriptor(
 	name = "OldBlood Voice",
-	description = "Replace Report with voice chat on worlds that have it: Off, Nearby or Clan",
-	tags = {"oldblood", "voice", "proximity", "clan", "audio", "microphone"},
-	enabledByDefault = false
+	description = "Replace Report with voice chat on worlds that have it: Off, Nearby, Clan or Friends",
+	tags = {"oldblood", "voice", "proximity", "clan", "friends", "audio", "microphone"},
+	// Owner 2026-12-17: voice is part of the game, on for everyone (Off on the button until they pick a mode).
+	enabledByDefault = true
 )
 public class OldBloodVoicePlugin extends Plugin
 {
@@ -426,7 +428,8 @@ public class OldBloodVoicePlugin extends Plugin
 	{
 		float volume = Math.max(0, Math.min(100, config.volume())) / 100f;
 		Integer kind = speakerKinds.get(id);
-		if (kind != null && kind == VoiceProtocol.KIND_CLAN)
+		// Clan and Friends voice are at full volume wherever the speaker is; only Nearby fades.
+		if (kind != null && kind != VoiceProtocol.KIND_NEARBY)
 		{
 			return volume;
 		}

@@ -39,6 +39,7 @@ final class VoiceProtocol
 {
 	static final int KIND_NEARBY = 0;
 	static final int KIND_CLAN = 1;
+	static final int KIND_FRIENDS = 2;
 	static final int SAMPLE_RATE = 48_000;
 	static final int FRAME_SAMPLES = 960;
 	static final int BITRATE = 24_000;
