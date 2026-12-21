@@ -107,14 +107,17 @@ public class PlayerIndicatorsOverlay extends Overlay
 		}
 
 		BufferedImage rankImage = null;
-		if (decorations.getFriendsChatRank() != null && config.showFriendsChatRanks())
+		// OldBlood (owner 2026-12-21): no rank icon next to names above heads unless the player turns it on.
+		// Chat and the right-click menu keep their rank icons either way.
+		final boolean ranksOverhead = config.showRanksOverhead();
+		if (ranksOverhead && decorations.getFriendsChatRank() != null && config.showFriendsChatRanks())
 		{
 			if (decorations.getFriendsChatRank() != FriendsChatRank.UNRANKED)
 			{
 				rankImage = chatIconManager.getRankImage(decorations.getFriendsChatRank());
 			}
 		}
-		else if (decorations.getClanTitle() != null && config.showClanChatRanks())
+		else if (ranksOverhead && decorations.getClanTitle() != null && config.showClanChatRanks())
 		{
 			rankImage = chatIconManager.getRankImage(decorations.getClanTitle());
 		}

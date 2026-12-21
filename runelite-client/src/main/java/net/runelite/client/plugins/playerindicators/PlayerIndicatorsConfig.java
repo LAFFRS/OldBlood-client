@@ -273,6 +273,17 @@ public interface PlayerIndicatorsConfig extends Config
 	}
 
 	@ConfigItem(
+		position = 16,
+		keyName = "ranksOverhead",
+		name = "Show ranks next to names",
+		description = "Draw the friends chat or clan rank icon beside names shown on players. Off by default on OldBlood."
+	)
+	default boolean showRanksOverhead()
+	{
+		return false;
+	}
+
+	@ConfigItem(
 		position = 15,
 		keyName = "clanchatMenuIcons",
 		name = "Show clan chat ranks",
