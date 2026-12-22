@@ -1146,7 +1146,7 @@ public class GpuPlugin extends Plugin implements DrawCallbacks
 		{
 			particlePass = new ParticlePass718();
 		}
-		particlePass.draw(particleTracker.scene().data, particleCount, particleView, particleProj, glProgram);
+		particlePass.draw(particleTracker.scene().data, particleCount, particleTracker.scene().textures, particleView, particleProj, glProgram);
 		checkGLErrors();
 	}
 

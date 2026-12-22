@@ -24,16 +24,19 @@
  */
 package net.runelite.client.plugins.gpu;
 
+import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.client.plugins.gpu.particles.ParticleScene718;
+import net.runelite.client.plugins.gpu.particles.ParticleTextures718;
 import net.runelite.client.plugins.gpu.template.Template;
 import static org.lwjgl.opengl.GL33C.*;
 
 /**
  * Draws the 718-era particle effects (particles.ParticleScene718): every live particle as a camera-facing
- * quad in one instanced draw, after the scene's transparent geometry. Soft round dots, alpha blended,
- * depth tested without writing depth, as the browser client's ParticleRenderer718 / ParticlePass718.
+ * quad in one instanced draw, after the scene's transparent geometry. Each samples its 718 texture (a layer
+ * of ParticleTextures718, on texture unit 2) times its colour, alpha blended, depth tested without writing
+ * depth, as the 718 GL client and the browser client's ParticleRenderer718 / ParticlePass718 draw them.
  * Nothing is made until the "718 particles" option is first on and there is something to draw.
  */
 @Slf4j
@@ -44,10 +47,15 @@ class ParticlePass718
 		.add(GL_FRAGMENT_SHADER, "particle_frag.glsl");
 
 	private static final int STRIDE = ParticleScene718.FLOATS_PER_PARTICLE * Float.BYTES;
+	/** The GPU plugin uses units 0 and 1 (TextureManager); the particle textures sit on 2. */
+	private static final int TEXTURE_UNIT = GL_TEXTURE2;
 
 	private int program;
 	private int uniView;
 	private int uniProj;
+	private int uniTextures;
+	private int textureArray;
+	private int textureVersion;
 	private int vao;
 	private int cornerVbo;
 	private int instanceVbo;
@@ -86,6 +94,9 @@ class ParticlePass718
 			glVertexAttribPointer(2, 4, GL_FLOAT, false, STRIDE, 4 * Float.BYTES);
 			glEnableVertexAttribArray(2);
 			glVertexAttribDivisor(2, 1);
+			glVertexAttribPointer(3, 1, GL_FLOAT, false, STRIDE, 8 * Float.BYTES);
+			glEnableVertexAttribArray(3);
+			glVertexAttribDivisor(3, 1);
 
 			instances = GpuFloatBuffer.allocateDirect(ParticleScene718.MAX_PARTICLES * ParticleScene718.FLOATS_PER_PARTICLE);
 
@@ -94,6 +105,19 @@ class ParticlePass718
 			program = PROGRAM.compile(template);
 			uniView = glGetUniformLocation(program, "particleView");
 			uniProj = glGetUniformLocation(program, "particleProj");
+			uniTextures = glGetUniformLocation(program, "particleTextures");
+
+			textureArray = glGenTextures();
+			glActiveTexture(TEXTURE_UNIT);
+			glBindTexture(GL_TEXTURE_2D_ARRAY, textureArray);
+			glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, ParticleTextures718.SIZE, ParticleTextures718.SIZE, ParticleTextures718.MAX_LAYERS,
+				0, GL_RGBA, GL_UNSIGNED_BYTE, (ByteBuffer) null);
+			glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+			glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+			glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+			glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+			glActiveTexture(GL_TEXTURE0);
+			textureVersion = 0;
 			return true;
 		}
 		catch (RuntimeException e) // ShaderException is one
@@ -118,7 +142,7 @@ class ParticlePass718
 	 * @param proj the rest of the world projection (scale and perspective)
 	 * @param restoreProgram the program to put back afterwards
 	 */
-	void draw(float[] data, int count, float[] view, float[] proj, int restoreProgram)
+	void draw(float[] data, int count, ParticleTextures718 textures, float[] view, float[] proj, int restoreProgram)
 	{
 		if (count <= 0 || !init())
 		{
@@ -130,6 +154,20 @@ class ParticlePass718
 		glUseProgram(program);
 		glUniformMatrix4fv(uniView, false, view);
 		glUniformMatrix4fv(uniProj, false, proj);
+		glUniform1i(uniTextures, TEXTURE_UNIT - GL_TEXTURE0);
+
+		glActiveTexture(TEXTURE_UNIT);
+		glBindTexture(GL_TEXTURE_2D_ARRAY, textureArray);
+		if (textureVersion != textures.version())
+		{
+			byte[] pixels = textures.pixels();
+			ByteBuffer buf = ByteBuffer.allocateDirect(pixels.length);
+			buf.put(pixels).flip();
+			glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, 0, ParticleTextures718.SIZE, ParticleTextures718.SIZE, ParticleTextures718.MAX_LAYERS,
+				GL_RGBA, GL_UNSIGNED_BYTE, buf);
+			textureVersion = textures.version();
+		}
+		glActiveTexture(GL_TEXTURE0);
 
 		glBindVertexArray(vao);
 		glBindBuffer(GL_ARRAY_BUFFER, instanceVbo);
@@ -150,6 +188,11 @@ class ParticlePass718
 
 	void free()
 	{
+		if (textureArray != 0)
+		{
+			glDeleteTextures(textureArray);
+			textureArray = 0;
+		}
 		if (program != 0)
 		{
 			glDeleteProgram(program);

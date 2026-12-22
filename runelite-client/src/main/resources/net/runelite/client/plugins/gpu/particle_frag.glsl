@@ -24,17 +24,20 @@
  */
 #version 330
 
-// 718 particles: a soft round dot, (1 - d)^2 alpha, as the browser client draws them.
+// 718 particles: the particle's 718 texture (a layer of ParticleTextures718; layer 0 is the old soft dot)
+// times its colour and alpha, as the 718 GL client and the browser client draw them.
 
 in vec4 fColor;
-in vec2 fUv;
+in vec3 fUv;
+
+uniform sampler2DArray particleTextures;
 
 out vec4 FragColor;
 
 void main() {
-  float d = dot(fUv, fUv);
-  if (d > 1.0)
+  vec4 t = texture(particleTextures, fUv);
+  float a = fColor.a * t.a;
+  if (a < 0.004)
     discard;
-  float soft = (1.0 - d) * (1.0 - d);
-  FragColor = vec4(fColor.rgb, fColor.a * soft);
+  FragColor = vec4(fColor.rgb * t.rgb, a);
 }

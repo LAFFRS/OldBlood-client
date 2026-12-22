@@ -44,7 +44,10 @@ public final class Particle718Data
 	public static final int GROUP_EFFECTORS = 719;
 	public static final int GROUP_GRAPHICS = 720;
 	public static final int GROUP_WORN = 721;
+	public static final int GROUP_TEXTURES = 722;
 	public static final int GRAPHIC_FORMAT = 1;
+	/** Particle texture format byte (tools/oldblood/particles/lib718.cjs encodeTexture). */
+	public static final int TEXTURE_FORMAT = 1;
 
 	private Particle718Data()
 	{
@@ -435,6 +438,37 @@ public final class Particle718Data
 		return out;
 	}
 
+	/** A particle texture baked from a 718 material: size x size RGBA, rows top to bottom, alpha not premultiplied. */
+	public static final class Texture
+	{
+		public final int size;
+		public final byte[] rgba;
+
+		public Texture(int size, byte[] rgba)
+		{
+			this.size = size;
+			this.rgba = rgba;
+		}
+	}
+
+	/** u8 format, u8 size (a power of two), then size * size RGBA pixels. */
+	public static Texture readTexture(byte[] data)
+	{
+		int format = data[0] & 0xff;
+		int size = data[1] & 0xff;
+		if (format != TEXTURE_FORMAT)
+		{
+			throw new IllegalArgumentException("particle texture format " + format + " is not known");
+		}
+		if (size == 0 || (size & (size - 1)) != 0 || data.length != 2 + size * size * 4)
+		{
+			throw new IllegalArgumentException("particle texture of size " + size + " has " + (data.length - 2) + " pixel bytes");
+		}
+		byte[] rgba = new byte[size * size * 4];
+		System.arraycopy(data, 2, rgba, 0, rgba.length);
+		return new Texture(size, rgba);
+	}
+
 	/** Reads one config file: (group, file) -> bytes, or null when the group or file is missing. */
 	@FunctionalInterface
 	public interface ConfigFileSource
@@ -458,6 +492,7 @@ public final class Particle718Data
 		private final Map<Integer, Object> worns = new HashMap<>();
 		private final Map<Integer, Object> emitters = new HashMap<>();
 		private final Map<Integer, Object> effectors = new HashMap<>();
+		private final Map<Integer, Object> textures = new HashMap<>();
 
 		public Library(ConfigFileSource source)
 		{
@@ -488,6 +523,16 @@ public final class Particle718Data
 		public Effector effector(int id)
 		{
 			return lookup(effectors, GROUP_EFFECTORS, id, Particle718Data::readEffector);
+		}
+
+		/** The baked 718 texture an emitter type draws with, or null (none, or not in this cache). */
+		public Texture texture(int id)
+		{
+			if (id < 0)
+			{
+				return null;
+			}
+			return lookup(textures, GROUP_TEXTURES, id, (i, d) -> readTexture(d));
 		}
 
 		@SuppressWarnings("unchecked")

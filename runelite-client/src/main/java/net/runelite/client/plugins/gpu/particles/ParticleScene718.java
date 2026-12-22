@@ -57,7 +57,13 @@ public final class ParticleScene718
 	public static final int MAX_PARTICLES = 8192;
 	/** At most this many cycles are simulated in one frame (a paused client coming back does not replay minutes). */
 	public static final int MAX_STEP_CYCLES = 25;
-	public static final int FLOATS_PER_PARTICLE = 8;
+	/**
+	 * An effect keeps emitting at least this many cycles (600 ms) after it starts, even when its graphic is
+	 * gone sooner: OSRS's spell graphics are shorter than 718's. The browser client's MIN_EMIT_CYCLES.
+	 */
+	public static final int MIN_EMIT_CYCLES = 30;
+	/** x, y, z, half size, r, g, b, a, texture layer. */
+	public static final int FLOATS_PER_PARTICLE = 9;
 
 	/** A model's vertices (un-animated, or animated). */
 	public static final class Vertices
@@ -117,6 +123,8 @@ public final class ParticleScene718
 		final int startCycle;
 		final List<PlayingEmitter> emitters = new ArrayList<>();
 		double lastCycle;
+		/** The scene cycle it was first drawn on (MIN_EMIT_CYCLES). */
+		final double firstCycle;
 		boolean ended;
 		long seenFrame;
 
@@ -126,6 +134,7 @@ public final class ParticleScene718
 			this.spotId = spotId;
 			this.startCycle = startCycle;
 			this.lastCycle = lastCycle;
+			this.firstCycle = lastCycle;
 		}
 	}
 
@@ -136,8 +145,10 @@ public final class ParticleScene718
 	private final Map<Object, Playing> live = new IdentityHashMap<>();
 	private final List<Playing> playing = new ArrayList<>();
 
-	/** x, y, z, half size (scene units), r, g, b, a per particle. */
+	/** x, y, z, half size (scene units), r, g, b, a, layer in {@link #textures} per particle. */
 	public final float[] data = new float[MAX_PARTICLES * FLOATS_PER_PARTICLE];
+	/** The textures the particles draw, one layer each. */
+	public final ParticleTextures718 textures = new ParticleTextures718();
 	/** Particles written by the last {@link #finish()}. */
 	private int count;
 	private double cycle;
@@ -393,7 +404,7 @@ public final class ParticleScene718
 		for (int pi = 0; pi < playing.size(); pi++)
 		{
 			Playing play = playing.get(pi);
-			if (!play.ended && play.seenFrame != frame)
+			if (!play.ended && play.seenFrame != frame && cycle - play.firstCycle >= MIN_EMIT_CYCLES)
 			{
 				play.ended = true;
 				if (live.get(play.key) == play)
@@ -415,6 +426,7 @@ public final class ParticleScene718
 					emitter.step((int) Math.floor(cycle), Math.min(delta, MAX_STEP_CYCLES), !play.ended);
 				}
 				List<Particle718> ps = emitter.particles;
+				int layer = ps.isEmpty() || library == null ? 0 : textures.layer(emitter.type.texture, library::texture);
 				for (int i = 0, len = ps.size(); i < len && n < MAX_PARTICLES; i++)
 				{
 					Particle718 p = ps.get(i);
@@ -431,6 +443,7 @@ public final class ParticleScene718
 					out[o + 5] = ((p.colour >> 8) & 0xff) / 255f;
 					out[o + 6] = (p.colour & 0xff) / 255f;
 					out[o + 7] = ((p.colour >>> 24) & 0xff) / 255f;
+					out[o + 8] = layer;
 					n++;
 				}
 				liveParticles += ps.size();

@@ -31,17 +31,19 @@
 layout(location = 0) in vec2 corner;
 layout(location = 1) in vec4 posSize;
 layout(location = 2) in vec4 color;
+layout(location = 3) in float layer;
 
 uniform mat4 particleView;
 uniform mat4 particleProj;
 
 out vec4 fColor;
-out vec2 fUv;
+out vec3 fUv;
 
 void main() {
   vec4 view = particleView * vec4(posSize.xyz, 1.0);
   view.xy += corner * posSize.w;
   gl_Position = particleProj * view;
   fColor = color;
-  fUv = corner;
+  // the 718 client puts texture row 0 at the quad's bottom (Class134's (0,0) corner is -right-up)
+  fUv = vec3(corner * 0.5 + 0.5, layer);
 }
