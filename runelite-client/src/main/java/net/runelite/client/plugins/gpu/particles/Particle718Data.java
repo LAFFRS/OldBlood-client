@@ -31,7 +31,8 @@ import lombok.extern.slf4j.Slf4j;
 /**
  * The 718-era particle data in OldBlood's cache (written by the server repo's
  * tools/oldblood/particles/build_particles_718.cjs): config index 2, groups 718 (emitter types, the 718
- * cache's own bytes), 719 (effectors, ditto) and 720 (the emitters each graphic carries, file = graphic id).
+ * cache's own bytes), 719 (effectors, ditto), 720 (the emitters each graphic carries, file = graphic id) and
+ * 721 (the emitters a worn item carries, file = item id).
  * The browser client reads the same groups (client/render/particles/Particle718Data.ts); keep the two
  * decoders alike.
  */
@@ -42,6 +43,7 @@ public final class Particle718Data
 	public static final int GROUP_EMITTERS = 718;
 	public static final int GROUP_EFFECTORS = 719;
 	public static final int GROUP_GRAPHICS = 720;
+	public static final int GROUP_WORN = 721;
 	public static final int GRAPHIC_FORMAT = 1;
 
 	private Particle718Data()
@@ -381,6 +383,41 @@ public final class Particle718Data
 		{
 			throw new IllegalArgumentException("particle graphic table format " + format + " is not known");
 		}
+		return readEmitterList(r);
+	}
+
+	/**
+	 * The emitters a worn item carries (group 721): the male and the female lists. Corners are in the player's
+	 * model space (y down, as the worn models), standing pose: the effect moves and turns with the player but
+	 * does not follow the animation.
+	 */
+	public static final class WornEmitters
+	{
+		public final GraphicEmitter[] male;
+		public final GraphicEmitter[] female;
+
+		public WornEmitters(GraphicEmitter[] male, GraphicEmitter[] female)
+		{
+			this.male = male;
+			this.female = female;
+		}
+	}
+
+	/** u8 format, then the male and the female lists, each u8 count and u16 type plus 9 i16 corners per emitter. */
+	public static WornEmitters readWorn(byte[] data)
+	{
+		In r = new In(data);
+		int format = r.u8();
+		if (format != GRAPHIC_FORMAT)
+		{
+			throw new IllegalArgumentException("particle worn table format " + format + " is not known");
+		}
+		GraphicEmitter[] male = readEmitterList(r);
+		return new WornEmitters(male, readEmitterList(r));
+	}
+
+	private static GraphicEmitter[] readEmitterList(In r)
+	{
 		int n = r.u8();
 		GraphicEmitter[] out = new GraphicEmitter[n];
 		for (int i = 0; i < n; i++)
@@ -418,6 +455,7 @@ public final class Particle718Data
 
 		private final ConfigFileSource source;
 		private final Map<Integer, Object> graphics = new HashMap<>();
+		private final Map<Integer, Object> worns = new HashMap<>();
 		private final Map<Integer, Object> emitters = new HashMap<>();
 		private final Map<Integer, Object> effectors = new HashMap<>();
 
@@ -430,6 +468,16 @@ public final class Particle718Data
 		public GraphicEmitter[] graphic(int spotId)
 		{
 			return lookup(graphics, GROUP_GRAPHICS, spotId, (id, d) -> readGraphic(d));
+		}
+
+		/** The emitters worn item {@code itemId} carries, or null (most items). */
+		public WornEmitters worn(int itemId)
+		{
+			if (itemId < 0)
+			{
+				return null;
+			}
+			return lookup(worns, GROUP_WORN, itemId, (id, d) -> readWorn(d));
 		}
 
 		public EmitterType emitter(int id)

@@ -331,6 +331,60 @@ public final class ParticleScene718
 		}
 	}
 
+	/**
+	 * Reports an effect whose faces do not follow a model (a worn item's: corners in the player's model space,
+	 * standing pose). A new {@code id} on the same key is a new effect.
+	 *
+	 * @param key the same object every frame for the same wearer
+	 * @param id what is worn, as a number no graphic uses (the tracker passes -1 - item id)
+	 * @param emitters the faces, model units, y down
+	 */
+	public void trackStatic(Object key, int id, GraphicEmitter[] emitters, double x, double y, double z, int orientation)
+	{
+		Playing play = live.get(key);
+		if (play != null && play.spotId != id)
+		{
+			play.ended = true;
+			live.remove(key);
+			play = null;
+		}
+		if (play == null)
+		{
+			play = new Playing(key, id, 0, cycle);
+			for (int i = 0; i < emitters.length; i++)
+			{
+				EmitterType type = library.emitter(emitters[i].type);
+				if (type != null)
+				{
+					play.emitters.add(new PlayingEmitter(new Emitter718(type, (int) Math.floor(cycle), library::effector, random), i));
+				}
+			}
+			live.put(key, play);
+			playing.add(play);
+		}
+		play.seenFrame = frame;
+		double a = (orientation & 2047) * Math.PI * 2 / 2048;
+		double sin = StrictMath.sin(a), cos = StrictMath.cos(a);
+		for (PlayingEmitter pe : play.emitters)
+		{
+			int[][] tri = emitters[pe.index].tri;
+			double[] out = pe.emitter.corners;
+			for (int k = 0; k < 3; k++)
+			{
+				double mx = tri[k][0], my = tri[k][1], mz = tri[k][2];
+				out[k * 3] = (x + mz * sin + mx * cos) * UNITS_PER_OSRS;
+				out[k * 3 + 1] = (y + my) * UNITS_PER_OSRS;
+				out[k * 3 + 2] = (z + mz * cos - mx * sin) * UNITS_PER_OSRS;
+			}
+		}
+	}
+
+	/** The library (the tracker asks it for worn items). */
+	public Particle718Data.Library library()
+	{
+		return library;
+	}
+
 	/** Ends effects not reported this frame, steps every effect to now and fills {@link #data}. Returns the count. */
 	public int finish()
 	{

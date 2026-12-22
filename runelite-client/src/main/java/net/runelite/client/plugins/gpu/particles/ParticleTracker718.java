@@ -31,16 +31,21 @@ import net.runelite.api.ActorSpotAnim;
 import net.runelite.api.Client;
 import net.runelite.api.GraphicsObject;
 import net.runelite.api.IndexDataBase;
+import net.runelite.api.Actor;
 import net.runelite.api.Model;
 import net.runelite.api.ModelData;
+import net.runelite.api.NPC;
 import net.runelite.api.Perspective;
 import net.runelite.api.Player;
+import net.runelite.api.PlayerComposition;
+import net.runelite.api.kit.KitType;
 import net.runelite.api.WorldView;
 import net.runelite.api.coords.LocalPoint;
 
 /**
  * Feeds {@link ParticleScene718} from the RuneLite client each frame (client thread, before the scene is
- * drawn): the spotanims on players and the graphics objects on tiles of the top-level world view.
+ * drawn): the spotanims on players and NPCs, the graphics objects on tiles of the top-level world view, and
+ * the worn items (capes) with particles on every player there.
  *
  * - The animated graphic: {@link ActorSpotAnim#getModel()} / {@link GraphicsObject#getModel()}, the same
  *   model the client merges into the actor (or draws on the tile) at the graphic's current frame, already
@@ -51,8 +56,10 @@ import net.runelite.api.coords.LocalPoint;
  * - Placement: the actor's local location, {@link Perspective#getTileHeight} for the ground under it (as the
  *   client draws actors) and {@link net.runelite.api.Actor#getCurrentOrientation()}; graphics objects at their
  *   local location and {@link GraphicsObject#getZ()} with no turn.
+ * - Worn items: the cape in {@link PlayerComposition#getEquipmentId(KitType)}, its faces in the player's model
+ *   space (standing pose), placed as the player's spotanims are; they do not follow the animation.
  *
- * Not yet (as the browser): NPC-attached graphics, actors in sub world views (boats).
+ * Not yet (as the browser): projectiles, actors in sub world views (boats).
  */
 @Slf4j
 public final class ParticleTracker718
@@ -195,29 +202,14 @@ public final class ParticleTracker718
 					{
 						continue;
 					}
-					LocalPoint lp = null;
-					for (ActorSpotAnim spot : player.getSpotAnims())
+					trackSpotAnims(player);
+					trackWorn(player);
+				}
+				for (NPC npc : wv.npcs())
+				{
+					if (npc != null)
 					{
-						if (!scene.hasParticles(spot.getId()))
-						{
-							continue;
-						}
-						Model m = spot.getModel();
-						if (m == null)
-						{
-							continue; // not started yet
-						}
-						if (lp == null)
-						{
-							lp = player.getLocalLocation();
-							if (lp == null)
-							{
-								break;
-							}
-						}
-						int ground = Perspective.getTileHeight(client, lp, player.getWorldLocation().getPlane());
-						scene.track(spot, spot.getId(), spot.getStartCycle(), vertices(m),
-							lp.getX(), ground, lp.getY(), player.getCurrentOrientation());
+						trackSpotAnims(npc);
 					}
 				}
 				for (GraphicsObject go : wv.getGraphicsObjects())
@@ -246,6 +238,58 @@ public final class ParticleTracker718
 			}
 		}
 		return scene.finish();
+	}
+
+	private void trackSpotAnims(Actor actor)
+	{
+		LocalPoint lp = null;
+		int ground = 0;
+		for (ActorSpotAnim spot : actor.getSpotAnims())
+		{
+			if (!scene.hasParticles(spot.getId()))
+			{
+				continue;
+			}
+			Model m = spot.getModel();
+			if (m == null)
+			{
+				continue; // not started yet
+			}
+			if (lp == null)
+			{
+				lp = actor.getLocalLocation();
+				if (lp == null)
+				{
+					return;
+				}
+				ground = Perspective.getTileHeight(client, lp, actor.getWorldLocation().getPlane());
+			}
+			scene.track(spot, spot.getId(), spot.getStartCycle(), vertices(m), lp.getX(), ground, lp.getY(), actor.getCurrentOrientation());
+		}
+	}
+
+	private void trackWorn(Player player)
+	{
+		PlayerComposition comp = player.getPlayerComposition();
+		if (comp == null || comp.getTransformedNpcId() != -1)
+		{
+			return;
+		}
+		int itemId = comp.getEquipmentId(KitType.CAPE);
+		Particle718Data.WornEmitters worn = itemId >= 0 ? scene.library().worn(itemId) : null;
+		if (worn == null)
+		{
+			return;
+		}
+		boolean female = comp.getGender() == 1;
+		Particle718Data.GraphicEmitter[] emitters = female && worn.female.length > 0 ? worn.female : worn.male;
+		LocalPoint lp = player.getLocalLocation();
+		if (emitters.length == 0 || lp == null)
+		{
+			return;
+		}
+		int ground = Perspective.getTileHeight(client, lp, player.getWorldLocation().getPlane());
+		scene.trackStatic(player, -1 - (itemId * 2 + (female ? 1 : 0)), emitters, lp.getX(), ground, lp.getY(), player.getCurrentOrientation());
 	}
 
 	/** Forgets every effect (the option went off). */

@@ -202,4 +202,59 @@ public class ParticleScene718Test
 		assertEquals(0, s.finish());
 		assertEquals(0, s.effectCount());
 	}
+
+	@Test
+	public void wornItemsTurnWithTheWearer()
+	{
+		ParticleScene718 s = scene(model820(0));
+		// one face behind the wearer (+z in model space, y up is negative), emitter 68 (speed 0: particles stay on it)
+		Particle718Data.GraphicEmitter[] cape = {new Particle718Data.GraphicEmitter(68, new int[][]{{-10, -50, 30}, {10, -50, 30}, {0, -60, 30}})};
+		Object key = new Object();
+		for (int f = 0; f < 10; f++)
+		{
+			s.begin(f * 100);
+			s.trackStatic(key, -1 - 2 * 21295, cape, 6400, 0, 3200, 0);
+			s.finish();
+		}
+		int n = s.count();
+		assertTrue("particles " + n, n > 0);
+		for (int i = 0; i < n; i++)
+		{
+			int o = i * ParticleScene718.FLOATS_PER_PARTICLE;
+			assertEquals(3230, s.data[o + 2], 1.5);
+			assertTrue("x " + s.data[o], Math.abs(s.data[o] - 6400) <= 10.5);
+			assertTrue("y " + s.data[o + 1], s.data[o + 1] <= -49.5 && s.data[o + 1] >= -60.5);
+		}
+
+		// turned half round: new particles come from the other side
+		for (int f = 10; f < 30; f++)
+		{
+			s.begin(f * 100);
+			s.trackStatic(key, -1 - 2 * 21295, cape, 6400, 0, 3200, 1024);
+			s.finish();
+		}
+		int behind = 0;
+		for (int i = 0; i < s.count(); i++)
+		{
+			if (Math.abs(s.data[i * ParticleScene718.FLOATS_PER_PARTICLE + 2] - 3170) <= 1.5)
+			{
+				behind++;
+			}
+		}
+		assertTrue("turned " + behind, behind > 0);
+		assertEquals(1, s.effectCount());
+
+		// another item: a new effect, the old one dies out
+		s.begin(3000);
+		s.trackStatic(key, -1 - 2 * 13280, cape, 6400, 0, 3200, 0);
+		s.finish();
+		assertEquals(2, s.effectCount());
+		// taken off: nothing reported, everything dies out
+		for (int f = 0; f < 40 && s.effectCount() > 0; f++)
+		{
+			s.begin(3100 + f * 500);
+			s.finish();
+		}
+		assertEquals(0, s.effectCount());
+	}
 }

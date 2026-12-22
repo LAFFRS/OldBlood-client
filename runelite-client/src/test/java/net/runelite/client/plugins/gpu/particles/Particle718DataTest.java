@@ -166,4 +166,35 @@ public class Particle718DataTest
 		assertTrue(lib.emitter(68) == lib.emitter(68)); // decoded once
 		assertNotNull(Particle718Fixtures.library().graphic(820));
 	}
+
+	@Test
+	public void wornTable()
+	{
+		// format 1, no male emitters, one female emitter: type 705 and its corners (same bytes as the browser test)
+		Particle718Data.WornEmitters w = Particle718Data.readWorn(new byte[]{1, 0, 1, 2, (byte) 193, 0, 1, 0, 2, 0, 3, 0, 4, 0, 5, 0, 6, 0, 7, 0, 8, 0, 9});
+		assertEquals(0, w.male.length);
+		assertEquals(1, w.female.length);
+		assertEquals(705, w.female[0].type);
+		assertArrayEquals(new int[]{1, 2, 3}, w.female[0].tri[0]);
+		assertArrayEquals(new int[]{7, 8, 9}, w.female[0].tri[2]);
+	}
+
+	@Test(expected = IllegalArgumentException.class)
+	public void unknownWornFormatThrows()
+	{
+		Particle718Data.readWorn(new byte[]{2, 0, 0});
+	}
+
+	@Test
+	public void libraryWorn()
+	{
+		byte[] cape = {1, 1, 0, 68, 0, 1, 0, 2, 0, 3, 0, 4, 0, 5, 0, 6, 0, 7, 0, 8, 0, 9, 0};
+		Particle718Data.Library lib = new Particle718Data.Library((group, file) ->
+			group == Particle718Data.GROUP_WORN && file == 21295 ? cape : null);
+		assertEquals(721, Particle718Data.GROUP_WORN);
+		assertEquals(68, lib.worn(21295).male[0].type);
+		assertEquals(0, lib.worn(21295).female.length);
+		assertNull(lib.worn(6570)); // no particles
+		assertNull(lib.worn(-1)); // nothing worn
+	}
 }
