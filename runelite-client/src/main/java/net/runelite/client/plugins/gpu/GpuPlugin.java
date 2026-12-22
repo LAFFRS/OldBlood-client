@@ -58,6 +58,7 @@ import net.runelite.api.TextureProvider;
 import net.runelite.api.TileObject;
 import net.runelite.api.WorldEntity;
 import net.runelite.api.WorldView;
+import net.runelite.api.events.BeforeRender;
 import net.runelite.api.events.CommandExecuted;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.PostClientTick;
@@ -73,6 +74,7 @@ import net.runelite.client.plugins.PluginInstantiationException;
 import net.runelite.client.plugins.PluginManager;
 import net.runelite.client.plugins.gpu.config.AntiAliasingMode;
 import net.runelite.client.plugins.gpu.config.UIScalingMode;
+import net.runelite.client.plugins.gpu.particles.ParticleTracker718;
 import net.runelite.client.plugins.gpu.template.Template;
 import net.runelite.client.ui.ClientUI;
 import net.runelite.client.ui.DrawManager;
@@ -132,6 +134,19 @@ public class GpuPlugin extends Plugin implements DrawCallbacks
 
 	@Inject
 	private RenderCallbackManager renderCallbackManager;
+
+	@Inject
+	private ConfigManager configManager;
+
+	/** OldBlood's "718 particles" option (OldBloodConfig, group "oldblood"); read here so the GPU plugin needs nothing else. */
+	static final String PARTICLES_GROUP = "oldblood";
+	static final String PARTICLES_KEY = "particles718";
+	private volatile boolean particles718;
+	private ParticleTracker718 particleTracker;
+	private ParticlePass718 particlePass;
+	private int particleCount;
+	private final float[] particleView = new float[16];
+	private final float[] particleProj = new float[16];
 
 	private Canvas canvas;
 	private AWTContext awtContext;
@@ -279,6 +294,7 @@ public class GpuPlugin extends Plugin implements DrawCallbacks
 	@Override
 	protected void startUp()
 	{
+		particles718 = readParticles718();
 		root = new SceneContext(NUM_ZONES, NUM_ZONES);
 		subs = new SceneContext[MAX_WORLDVIEWS];
 		int numThreads = config.numThreads();
@@ -460,6 +476,14 @@ public class GpuPlugin extends Plugin implements DrawCallbacks
 
 				root.free();
 
+				if (particlePass != null)
+				{
+					particlePass.free();
+					particlePass = null;
+				}
+				particleTracker = null;
+				particleCount = 0;
+
 				shutdownInterfaceTexture();
 				shutdownProgram();
 				shutdownVao();
@@ -492,9 +516,32 @@ public class GpuPlugin extends Plugin implements DrawCallbacks
 		return configManager.getConfig(GpuPluginConfig.class);
 	}
 
+	/** The "718 particles" option; on unless turned off (OldBloodConfig's default). */
+	private boolean readParticles718()
+	{
+		String v = configManager.getConfiguration(PARTICLES_GROUP, PARTICLES_KEY);
+		return v == null || Boolean.parseBoolean(v);
+	}
+
 	@Subscribe
 	public void onConfigChanged(ConfigChanged configChanged)
 	{
+		if (configChanged.getGroup().equals(PARTICLES_GROUP) && configChanged.getKey().equals(PARTICLES_KEY))
+		{
+			particles718 = readParticles718();
+			if (!particles718)
+			{
+				clientThread.invokeLater(() ->
+				{
+					if (particleTracker != null)
+					{
+						particleTracker.clear();
+					}
+					particleCount = 0;
+				});
+			}
+			return;
+		}
 		if (configChanged.getGroup().equals(GpuPluginConfig.GROUP))
 		{
 			if (configChanged.getKey().equals("unlockFps")
@@ -1008,6 +1055,18 @@ public class GpuPlugin extends Plugin implements DrawCallbacks
 		Mat4.mul(projectionMatrix, Mat4.translate(-cameraX, -cameraY, -cameraZ));
 		glUniformMatrix4fv(uniWorldProj, false, projectionMatrix);
 
+		if (particles718)
+		{
+			// the same world projection split in two, so particles can face the camera in view space
+			float[] proj = Mat4.scale(client.getScale(), client.getScale(), 1);
+			Mat4.mul(proj, Mat4.projection(viewportWidth, viewportHeight, 50));
+			float[] view = Mat4.rotateX(cameraPitch);
+			Mat4.mul(view, Mat4.rotateY(cameraYaw));
+			Mat4.mul(view, Mat4.translate(-cameraX, -cameraY, -cameraZ));
+			System.arraycopy(proj, 0, particleProj, 0, 16);
+			System.arraycopy(view, 0, particleView, 0, 16);
+		}
+
 		glUniformMatrix4fv(uniEntityProj, false, IDENTITY);
 
 		glUniform4i(uniEntityTint, 0, 0, 0, 0);
@@ -1066,12 +1125,62 @@ public class GpuPlugin extends Plugin implements DrawCallbacks
 	{
 		if (scene.getWorldViewId() == WorldView.TOPLEVEL)
 		{
+			drawParticles718();
 			postDrawToplevel();
 		}
 		else
 		{
 			glUniform4i(uniEntityTint, 0, 0, 0, 0);
 			glUniformMatrix4fv(uniEntityProj, false, IDENTITY);
+		}
+	}
+
+	/** The 718 particles, after everything else in the scene (transparent geometry included). */
+	private void drawParticles718()
+	{
+		if (!particles718 || particleCount <= 0 || particleTracker == null)
+		{
+			return;
+		}
+		if (particlePass == null)
+		{
+			particlePass = new ParticlePass718();
+		}
+		particlePass.draw(particleTracker.scene().data, particleCount, particleView, particleProj, glProgram);
+		checkGLErrors();
+	}
+
+	@Subscribe
+	public void onBeforeRender(BeforeRender event)
+	{
+		if (!particles718 || !lwjglInitted)
+		{
+			return;
+		}
+		if (client.getGameState() != GameState.LOGGED_IN)
+		{
+			// a new map moves the scene's origin: what was in the air would land in the wrong place
+			if (particleTracker != null && particleCount > 0)
+			{
+				particleTracker.clear();
+				particleCount = 0;
+			}
+			return;
+		}
+		if (particleTracker == null)
+		{
+			particleTracker = new ParticleTracker718(client);
+		}
+		try
+		{
+			particleCount = particleTracker.update(System.currentTimeMillis());
+		}
+		catch (RuntimeException e)
+		{
+			// an effect must never break a frame: drop them all and carry on
+			log.warn("718 particles failed, clearing them", e);
+			particleTracker.clear();
+			particleCount = 0;
 		}
 	}
 

@@ -37,6 +37,7 @@ import net.runelite.client.config.ConfigItem;
 public interface OldBloodConfig extends Config
 {
 	String GROUP = "oldblood";
+	String PARTICLES_718 = "particles718";
 
 	@ConfigItem(
 		keyName = "necroticBars",
@@ -70,4 +71,17 @@ public interface OldBloodConfig extends Config
 	{
 		return true;
 	}
+
+	/** Read by the GPU plugin (net.runelite.client.plugins.gpu.particles); drawn only while GPU is on. */
+	@ConfigItem(
+		keyName = PARTICLES_718,
+		name = "718 particles",
+		description = "2012-style particle effects on graphics that had them in 718, such as the Construction cape emote's chimney smoke (only on your screen). Needs the GPU plugin.",
+		position = 5
+	)
+	default boolean particles718()
+	{
+		return true;
+	}
+
 }
