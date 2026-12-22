@@ -76,7 +76,7 @@ public interface OldBloodConfig extends Config
 	@ConfigItem(
 		keyName = PARTICLES_718,
 		name = "718 particles",
-		description = "2012-style particle effects on graphics that had them in 718, such as the Construction cape emote's chimney smoke (only on your screen). Needs the GPU plugin.",
+		description = "2012-style particle effects on spells, teleports, capes and skillcape emotes (only on your screen). Needs the GPU plugin.",
 		position = 5
 	)
 	default boolean particles718()
