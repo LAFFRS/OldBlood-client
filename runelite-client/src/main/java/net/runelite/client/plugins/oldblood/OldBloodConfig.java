@@ -38,6 +38,7 @@ public interface OldBloodConfig extends Config
 {
 	String GROUP = "oldblood";
 	String PARTICLES_718 = "particles718";
+	String PARTICLES_718_SOFTWARE = "particles718Software";
 
 	@ConfigItem(
 		keyName = "necroticBars",
@@ -72,14 +73,26 @@ public interface OldBloodConfig extends Config
 		return true;
 	}
 
-	/** Read by the GPU plugin (net.runelite.client.plugins.gpu.particles); drawn only while GPU is on. */
+	/** Read by the GPU plugin (net.runelite.client.plugins.gpu.particles) and, without GPU, by particles718Software. */
 	@ConfigItem(
 		keyName = PARTICLES_718,
 		name = "718 particles",
-		description = "2012-style particle effects on spells, teleports, capes and skillcape emotes (only on your screen). Needs the GPU plugin.",
+		description = "2012-style particle effects on spells, teleports, capes and skillcape emotes (only on your screen).",
 		position = 5
 	)
 	default boolean particles718()
+	{
+		return true;
+	}
+
+	/** Plain mode (no GPU plugin, no HD): SoftwareParticleOverlay718 draws them, at most 800 a frame. */
+	@ConfigItem(
+		keyName = PARTICLES_718_SOFTWARE,
+		name = "718 particles without GPU",
+		description = "Also draw the 718 particles when the GPU plugin and HD are off (at most 800 at once). Turn off on a slow computer.",
+		position = 6
+	)
+	default boolean particles718Software()
 	{
 		return true;
 	}

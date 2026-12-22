@@ -135,6 +135,7 @@ public class OldBloodPlugin extends Plugin
 	static final int[] FRAME_GROUPS = {548, 161, 164};
 
 	private final OldHitOverlay hitOverlay = new OldHitOverlay();
+	private SoftwareParticleOverlay718 particleOverlay;
 	private boolean hintShown;
 	private boolean barsOn;
 	private boolean orbX10;
@@ -149,6 +150,8 @@ public class OldBloodPlugin extends Plugin
 	protected void startUp()
 	{
 		overlayManager.add(hitOverlay);
+		particleOverlay = new SoftwareParticleOverlay718(client);
+		overlayManager.add(particleOverlay);
 		clientThread.invoke(() ->
 		{
 			applyBars();
@@ -202,6 +205,13 @@ public class OldBloodPlugin extends Plugin
 	{
 		overlayManager.remove(hitOverlay);
 		hitOverlay.clear();
+		if (particleOverlay != null)
+		{
+			overlayManager.remove(particleOverlay);
+			SoftwareParticleOverlay718 particles = particleOverlay;
+			particleOverlay = null;
+			clientThread.invoke(particles::clear);
+		}
 		clientThread.invoke(() ->
 		{
 			setBars(false);
@@ -473,6 +483,10 @@ public class OldBloodPlugin extends Plugin
 
 	private void handleBeforeRender(BeforeRender event)
 	{
+		if (particleOverlay != null)
+		{
+			particleOverlay.update(config.particles718() && config.particles718Software());
+		}
 		if (!config.x10() || client.getGameState() != GameState.LOGGED_IN)
 		{
 			return;
