@@ -38,6 +38,7 @@ import net.runelite.api.NPC;
 import net.runelite.api.Perspective;
 import net.runelite.api.Player;
 import net.runelite.api.PlayerComposition;
+import net.runelite.api.Projectile;
 import net.runelite.api.kit.KitType;
 import net.runelite.api.WorldView;
 import net.runelite.api.coords.LocalPoint;
@@ -56,10 +57,17 @@ import net.runelite.api.coords.LocalPoint;
  * - Placement: the actor's local location, {@link Perspective#getTileHeight} for the ground under it (as the
  *   client draws actors) and {@link net.runelite.api.Actor#getCurrentOrientation()}; graphics objects at their
  *   local location and {@link GraphicsObject#getZ()} with no turn.
- * - Worn items: the cape in {@link PlayerComposition#getEquipmentId(KitType)}, its faces in the player's model
- *   space (standing pose), placed as the player's spotanims are; they do not follow the animation.
+ * - Worn items: every slot of {@link PlayerComposition#getEquipmentId(KitType)} (capes, the Trifernal gloves),
+ *   their faces in the player's model space (standing pose), placed as the player's spotanims are. Each corner
+ *   is matched to the nearest vertex of the player's model the first time the item is seen while the player
+ *   is not doing an animation, and keeps its offset from it; every frame it is put where
+ *   {@link Player#getModel()} (the animated model the client draws) has that vertex, so a fist's sparks stay on
+ *   the fist and a cape's follow the cape. Until matched, the standing pose.
+ * - Projectiles: {@link Client#getProjectiles()} once they have set off, the authored faces centred on
+ *   {@link Projectile#getX()}/{@link Projectile#getY()} at height {@link Projectile#getZ()}, turned by
+ *   {@link Projectile#getOrientation()}; the effect ends as the projectile lands.
  *
- * Not yet (as the browser): projectiles, actors in sub world views (boats).
+ * Not yet (as the browser): actors in sub world views (boats).
  */
 @Slf4j
 public final class ParticleTracker718
@@ -69,6 +77,52 @@ public final class ParticleTracker718
 	private final Client client;
 	private final ParticleScene718 scene;
 	private final Map<Integer, ParticleScene718.Vertices> restCache = new HashMap<>();
+	/** Per wearer and equipment slot: the item's corners matched to vertices of its model (see trackWorn). */
+	private final Map<Player, WornMatch[]> wornMatches = new java.util.WeakHashMap<>();
+	private static final KitType[] SLOTS = KitType.values();
+
+	/** The scene's key for one worn item's effect on one player. */
+	private static final class WornKey
+	{
+		final Player player;
+		final int slot;
+
+		WornKey(Player player, int slot)
+		{
+			this.player = player;
+			this.slot = slot;
+		}
+
+		@Override
+		public boolean equals(Object o)
+		{
+			return o instanceof WornKey && ((WornKey) o).player == player && ((WornKey) o).slot == slot;
+		}
+
+		@Override
+		public int hashCode()
+		{
+			return System.identityHashCode(player) * 31 + slot;
+		}
+	}
+
+	private static final class WornMatch
+	{
+		final int id;
+		final int vertexCount;
+		final int[][] vertices;
+		final double[] offsets;
+		final double[] posed;
+
+		WornMatch(int id, int vertexCount, int[][] vertices, double[] offsets)
+		{
+			this.id = id;
+			this.vertexCount = vertexCount;
+			this.vertices = vertices;
+			this.offsets = offsets;
+			this.posed = new double[offsets.length];
+		}
+	}
 	private boolean warned;
 
 	public ParticleTracker718(Client client)
@@ -212,6 +266,14 @@ public final class ParticleTracker718
 						trackSpotAnims(npc);
 					}
 				}
+				for (Projectile p : client.getProjectiles())
+				{
+					if (p == null || gameCycle < p.getStartCycle() || !scene.hasParticles(p.getId()))
+					{
+						continue;
+					}
+					scene.trackFaces(p, p.getId(), scene.library().graphic(p.getId()), null, p.getX(), p.getZ(), p.getY(), p.getOrientation(), true);
+				}
 				for (GraphicsObject go : wv.getGraphicsObjects())
 				{
 					if (go == null || go.finished() || gameCycle < go.getStartCycle() || !scene.hasParticles(go.getId()))
@@ -271,25 +333,79 @@ public final class ParticleTracker718
 	private void trackWorn(Player player)
 	{
 		PlayerComposition comp = player.getPlayerComposition();
-		if (comp == null || comp.getTransformedNpcId() != -1)
-		{
-			return;
-		}
-		int itemId = comp.getEquipmentId(KitType.CAPE);
-		Particle718Data.WornEmitters worn = itemId >= 0 ? scene.library().worn(itemId) : null;
-		if (worn == null)
+		LocalPoint lp = player.getLocalLocation();
+		if (comp == null || comp.getTransformedNpcId() != -1 || lp == null)
 		{
 			return;
 		}
 		boolean female = comp.getGender() == 1;
-		Particle718Data.GraphicEmitter[] emitters = female && worn.female.length > 0 ? worn.female : worn.male;
-		LocalPoint lp = player.getLocalLocation();
-		if (emitters.length == 0 || lp == null)
+		int ground = Integer.MIN_VALUE;
+		for (int slot = 0; slot < SLOTS.length; slot++)
 		{
-			return;
+			int itemId = comp.getEquipmentId(SLOTS[slot]);
+			Particle718Data.WornEmitters worn = itemId >= 0 ? scene.library().worn(itemId) : null;
+			if (worn == null)
+			{
+				continue;
+			}
+			Particle718Data.GraphicEmitter[] emitters = female && worn.female.length > 0 ? worn.female : worn.male;
+			if (emitters.length == 0)
+			{
+				continue;
+			}
+			if (ground == Integer.MIN_VALUE)
+			{
+				ground = Perspective.getTileHeight(client, lp, player.getWorldLocation().getPlane());
+			}
+			int id = -1 - (itemId * 2 + (female ? 1 : 0));
+			scene.trackFaces(new WornKey(player, slot), id, emitters, posedWorn(player, slot, id, emitters), lp.getX(), ground, lp.getY(), player.getCurrentOrientation(), false);
 		}
-		int ground = Perspective.getTileHeight(client, lp, player.getWorldLocation().getPlane());
-		scene.trackStatic(player, -1 - (itemId * 2 + (female ? 1 : 0)), emitters, lp.getX(), ground, lp.getY(), player.getCurrentOrientation());
+	}
+
+	/** The worn faces where the player's animated model has them now, or null (no model yet). */
+	private double[] posedWorn(Player player, int slot, int id, Particle718Data.GraphicEmitter[] emitters)
+	{
+		Model m = player.getModel();
+		if (m == null || m.getVerticesCount() <= 0)
+		{
+			return null;
+		}
+		ParticleScene718.Vertices v = vertices(m);
+		WornMatch[] matches = wornMatches.computeIfAbsent(player, p -> new WornMatch[SLOTS.length]);
+		WornMatch match = matches[slot];
+		// Matched again for a new item, or a model that lost vertices (a new look); spotanims add theirs at the end.
+		if (match == null || match.id != id || v.count < match.vertexCount)
+		{
+			if (player.getAnimation() != -1)
+			{
+				return null; // matched in the standing (or walking) pose, not mid-emote
+			}
+			int[][] vs = ParticleScene718.matchEmitterVertices(v, emitters);
+			double[] offsets = new double[emitters.length * 9];
+			for (int e = 0; e < emitters.length; e++)
+			{
+				for (int k = 0; k < 3; k++)
+				{
+					int o = e * 9 + k * 3, i = vs[e][k];
+					offsets[o] = emitters[e].tri[k][0] - v.x[i];
+					offsets[o + 1] = emitters[e].tri[k][1] - v.y[i];
+					offsets[o + 2] = emitters[e].tri[k][2] - v.z[i];
+				}
+			}
+			match = new WornMatch(id, v.count, vs, offsets);
+			matches[slot] = match;
+		}
+		for (int e = 0; e < emitters.length; e++)
+		{
+			for (int k = 0; k < 3; k++)
+			{
+				int o = e * 9 + k * 3, i = match.vertices[e][k];
+				match.posed[o] = v.x[i] + match.offsets[o];
+				match.posed[o + 1] = v.y[i] + match.offsets[o + 1];
+				match.posed[o + 2] = v.z[i] + match.offsets[o + 2];
+			}
+		}
+		return match.posed;
 	}
 
 	/** Forgets every effect (the option went off). */
@@ -297,5 +413,6 @@ public final class ParticleTracker718
 	{
 		scene.clear();
 		restCache.clear();
+		wornMatches.clear();
 	}
 }

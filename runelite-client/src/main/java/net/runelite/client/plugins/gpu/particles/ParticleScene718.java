@@ -125,6 +125,8 @@ public final class ParticleScene718
 		double lastCycle;
 		/** The scene cycle it was first drawn on (MIN_EMIT_CYCLES). */
 		final double firstCycle;
+		/** A projectile's effect: it stops the moment the projectile is gone (no MIN_EMIT_CYCLES). */
+		boolean brief;
 		boolean ended;
 		long seenFrame;
 
@@ -352,6 +354,16 @@ public final class ParticleScene718
 	 */
 	public void trackStatic(Object key, int id, GraphicEmitter[] emitters, double x, double y, double z, int orientation)
 	{
+		trackFaces(key, id, emitters, null, x, y, z, orientation, false);
+	}
+
+	/**
+	 * As {@link #trackStatic}, with the faces moved: {@code posed} holds each emitter's three corners (9 numbers per
+	 * emitter, model units, y down) where the wearer's animation has put them this frame, or is null for the faces
+	 * as {@code emitters} has them. A {@code brief} effect (a projectile's) ends the moment it is not reported.
+	 */
+	public void trackFaces(Object key, int id, GraphicEmitter[] emitters, double[] posed, double x, double y, double z, int orientation, boolean brief)
+	{
 		Playing play = live.get(key);
 		if (play != null && play.spotId != id)
 		{
@@ -370,6 +382,7 @@ public final class ParticleScene718
 					play.emitters.add(new PlayingEmitter(new Emitter718(type, (int) Math.floor(cycle), library::effector, random), i));
 				}
 			}
+			play.brief = brief;
 			live.put(key, play);
 			playing.add(play);
 		}
@@ -382,7 +395,9 @@ public final class ParticleScene718
 			double[] out = pe.emitter.corners;
 			for (int k = 0; k < 3; k++)
 			{
-				double mx = tri[k][0], my = tri[k][1], mz = tri[k][2];
+				int o = pe.index * 9 + k * 3;
+				boolean moved = posed != null && o + 2 < posed.length;
+				double mx = moved ? posed[o] : tri[k][0], my = moved ? posed[o + 1] : tri[k][1], mz = moved ? posed[o + 2] : tri[k][2];
 				out[k * 3] = (x + mz * sin + mx * cos) * UNITS_PER_OSRS;
 				out[k * 3 + 1] = (y + my) * UNITS_PER_OSRS;
 				out[k * 3 + 2] = (z + mz * cos - mx * sin) * UNITS_PER_OSRS;
@@ -404,7 +419,7 @@ public final class ParticleScene718
 		for (int pi = 0; pi < playing.size(); pi++)
 		{
 			Playing play = playing.get(pi);
-			if (!play.ended && play.seenFrame != frame && cycle - play.firstCycle >= MIN_EMIT_CYCLES)
+			if (!play.ended && play.seenFrame != frame && (play.brief || cycle - play.firstCycle >= MIN_EMIT_CYCLES))
 			{
 				play.ended = true;
 				if (live.get(play.key) == play)

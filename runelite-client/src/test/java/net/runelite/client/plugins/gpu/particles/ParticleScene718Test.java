@@ -257,4 +257,48 @@ public class ParticleScene718Test
 		}
 		assertEquals(0, s.effectCount());
 	}
+
+	@Test
+	public void posedFacesMoveAndProjectilesEndAtOnce()
+	{
+		ParticleScene718 s = scene(model820(0));
+		// emitter 68 (speed 0): particles stay where they are born, so they show where the face was
+		Particle718Data.GraphicEmitter[] cape = {new Particle718Data.GraphicEmitter(68, new int[][]{{-10, -50, 30}, {10, -50, 30}, {0, -60, 30}})};
+		double[] lifted = {-10, -90, 30, 10, -90, 30, 0, -100, 30}; // the animation has raised the cape 40 units
+		Object key = new Object();
+		for (int f = 0; f < 10; f++)
+		{
+			s.begin(f * 100);
+			s.trackFaces(key, -1 - 2 * 21295, cape, lifted, 6400, 0, 3200, 0, false);
+			s.finish();
+		}
+		int n = s.count();
+		assertTrue("particles " + n, n > 0);
+		for (int i = 0; i < n; i++)
+		{
+			float y = s.data[i * ParticleScene718.FLOATS_PER_PARTICLE + 1];
+			assertTrue("y " + y, y <= -89.5 && y >= -100.5);
+		}
+
+		// a projectile: gone from one frame to the next, its effect ends then (no 600 ms of emitting on)
+		ParticleScene718 p = scene(model820(0));
+		Object proj = new Object();
+		for (int f = 0; f < 5; f++)
+		{
+			p.begin(f * 20);
+			p.trackFaces(proj, 820, cape, null, 6400 + f * 32, -200, 3200, 0, true);
+			p.finish();
+		}
+		int before = p.count();
+		p.begin(120);
+		p.finish();
+		p.begin(140);
+		assertTrue("ended at once", p.finish() <= before);
+		for (int f = 0; f < 40 && p.effectCount() > 0; f++)
+		{
+			p.begin(200 + f * 500);
+			p.finish();
+		}
+		assertEquals(0, p.effectCount());
+	}
 }
