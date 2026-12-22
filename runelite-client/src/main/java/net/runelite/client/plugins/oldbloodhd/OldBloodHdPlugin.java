@@ -62,7 +62,7 @@ import okhttp3.ResponseBody;
 /**
  * OldBlood HD: a switch for the HD plugin (117 HD with OldBlood's foliage), which is not part of the
  * client download. Switching it on fetches the HD plugin jar from the OldBlood server, checks it
- * against the server's SHA-256, keeps it in .runelite/oldblood/hd and starts it. Switching it off
+ * against the server's SHA-256, keeps it in .oldblood/hd and starts it. Switching it off
  * stops and unloads it and keeps the file, so switching it on again needs no download unless the
  * server has a newer version. If the download fails it says so and switches itself off.
  */

@@ -106,17 +106,22 @@ Copy the jar first and the json last: the json is what tells players a new versi
   activity rows (OldBlood has one table and only skills). A line under the search box shows the player's
   difficulty and account type, "<name> isn't on the OldBlood hiscores.", or "Can't reach the OldBlood
   hiscores right now."
+- Own folder, fresh start: `RuneLite.RUNELITE_DIR` (and `OldBlood.DIR`, the launcher's folder and the
+  log files in `logback.xml`) is `~/.oldblood`, never the player's real `~/.runelite`, so RuneLite's
+  settings, profiles, plugins and sign-ins never come across. Nothing is copied from `~/.runelite` (the
+  upstream jagexcache copy is gone). The Plugin Hub is off (`OldBlood.PLUGIN_HUB`): no Hub tab, and no Hub
+  plugin loads even when a profile lists one. Test: `OldBloodHomeTest`.
 - `client/plugins/oldbloodhd/`: the OldBlood HD switch (download, SHA-256 check, cache in
-  `.runelite/oldblood/hd`, load and unload). `PluginManager.conflictsForPlugin` lets the switch and the HD
+  `.oldblood/hd`, load and unload). `PluginManager.conflictsForPlugin` lets the switch and the HD
   plugin share the name "OldBlood HD".
 - Branding: window title, icons and splash (`ui/runelite_*.png` from `oldblood/art`), error dialogs, Discord
   rich presence off.
 - `runelite-client/build.gradle.kts`: bundles `oldblood.properties`; the `oldbloodClientFiles` task.
 - `oldblood-launcher/`: the launcher (no libraries; Java 11+). It updates itself: it downloads the new
-  OldBlood.jar into `.runelite/oldblood/launcher`, checks it, and starts it with `--oldblood-replace`. The
+  OldBlood.jar into `.oldblood/launcher`, checks it, and starts it with `--oldblood-replace`. The
   new one waits for the old one to close (Windows locks a running jar) and then copies itself over the
   old file. If that copy fails, for example in a read-only folder, the game still starts with the new
-  launcher, and the next start tries again. Its log is `.runelite/oldblood/launcher.log`.
+  launcher, and the next start tries again. Its log is `.oldblood/launcher.log`.
 - `oldblood/publish.sh`: publishes the build (above). `.gitattributes` keeps it LF so Git Bash can run it.
 - `client/plugins/oldblood/OldBloodLoginPlugin.java` (hidden, always on): the login screen. The owner's art
   (`oldblood/art/login-screen.png`, bundled by `build.gradle.kts`) is the title-screen background, scaled to

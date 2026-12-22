@@ -59,12 +59,12 @@ import javax.swing.SwingUtilities;
  * OldBlood.jar: the small launcher players download. It asks the OldBlood server (the one
  * oldblood.host setting, bundled from runelite-client/oldblood.properties, or -Doldblood.host=...)
  * for bootstrap.json, downloads the client jars that are new or changed into
- * .runelite/oldblood/repository (each checked against its SHA-256), and starts the client.
+ * .oldblood/repository (each checked against its SHA-256), and starts the client.
  * When the server can't be reached it starts the copy it has, if it has a complete one.
  *
  * It also keeps itself up to date: bootstrap.json's "launcher" entry is the published OldBlood.jar's
  * SHA-256. When that differs from this jar, the new one is downloaded (and checked) into
- * .runelite/oldblood/launcher and started with --oldblood-replace; this one closes, and the new one
+ * .oldblood/launcher and started with --oldblood-replace; this one closes, and the new one
  * copies itself over the old OldBlood.jar (Windows keeps a running jar locked, so it waits for this
  * one to close first), then carries on as usual. Any failure here just keeps the current launcher.
  */
@@ -77,9 +77,14 @@ public final class Launcher
 	private static final String REPLACE_ARG = "--oldblood-replace=";
 	private static final String WAIT_ARG = "--oldblood-wait=";
 
-	/** -Doldblood.home=folder keeps everything (the client's .runelite too) in that folder: a portable install or a test. */
+	/** -Doldblood.home=folder keeps everything (the client's .oldblood too) in that folder: a portable install or a test. */
 	private static final String HOME = System.getProperty("oldblood.home", System.getProperty("user.home"));
-	private static final File DIR = new File(new File(HOME, ".runelite"), "oldblood");
+	/**
+	 * OldBlood's own folder, shared with the client (RuneLite.RUNELITE_DIR): never the player's real
+	 * RuneLite folder (~/.runelite), so nothing from RuneLite comes across.
+	 */
+	static final String DIR_NAME = ".oldblood";
+	static final File DIR = new File(HOME, DIR_NAME);
 	private static final File REPO = new File(DIR, "repository");
 	private static final File SAVED_BOOTSTRAP = new File(DIR, "bootstrap.json");
 	/** New launchers, downloaded and checked, before they take OldBlood.jar's place. */
@@ -384,7 +389,7 @@ public final class Launcher
 		}
 	}
 
-	/** Deletes downloaded launchers in .runelite/oldblood/launcher except keep (when not null). */
+	/** Deletes downloaded launchers in .oldblood/launcher except keep (when not null). */
 	private static void deleteStaged(File keep)
 	{
 		File[] files = LAUNCHERS.listFiles();

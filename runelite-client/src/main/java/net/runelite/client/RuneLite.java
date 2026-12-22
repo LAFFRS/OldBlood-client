@@ -33,7 +33,6 @@ import com.google.inject.Guice;
 import com.google.inject.Inject;
 import com.google.inject.Injector;
 import java.io.File;
-import java.io.IOException;
 import java.lang.management.ManagementFactory;
 import java.lang.management.RuntimeMXBean;
 import java.nio.charset.StandardCharsets;
@@ -41,7 +40,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
-import static java.nio.file.StandardCopyOption.COPY_ATTRIBUTES;
 import java.security.KeyManagementException;
 import java.security.KeyStore;
 import java.security.KeyStoreException;
@@ -56,7 +54,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
-import java.util.stream.Stream;
 import javax.annotation.Nullable;
 import javax.inject.Named;
 import javax.inject.Singleton;
@@ -102,7 +99,13 @@ import org.slf4j.LoggerFactory;
 @Slf4j
 public class RuneLite
 {
-	public static final File RUNELITE_DIR = new File(System.getProperty("user.home"), ".runelite");
+	/**
+	 * OldBlood keeps everything (settings, profiles, caches, logs, screenshots, the launcher's
+	 * downloads and the HD add-on) in its own folder, never the player's real RuneLite folder
+	 * (~/.runelite), so nothing set up in RuneLite (plugins, profiles, sign-ins) comes across.
+	 */
+	public static final String DIR_NAME = ".oldblood";
+	public static final File RUNELITE_DIR = homeDir(System.getProperty("user.home"));
 	public static final File CACHE_DIR = new File(RUNELITE_DIR, "cache");
 	public static final File PLUGINS_DIR = new File(RUNELITE_DIR, "plugins");
 	public static final File SCREENSHOT_DIR = new File(RUNELITE_DIR, "screenshots");
@@ -111,6 +114,12 @@ public class RuneLite
 	public static final File NOTIFICATIONS_DIR = new File(RuneLite.RUNELITE_DIR, "notifications");
 	public static final File FONTS_DIR = new File(RuneLite.RUNELITE_DIR, "fonts");
 	public static final Path PLUGIN_DATA = new File(RuneLite.RUNELITE_DIR, "plugin-data").toPath();
+
+	/** The OldBlood folder for a user home folder. */
+	static File homeDir(String userHome)
+	{
+		return new File(userHome, DIR_NAME);
+	}
 
 	private static final int MAX_OKHTTP_CACHE_SIZE = 20 * 1024 * 1024; // 20mb
 	public static String USER_AGENT = "RuneLite/" + RuneLiteProperties.getVersion() + "-" + RuneLiteProperties.getCommit() + (RuneLiteProperties.isDirty() ? "+" : "");
@@ -304,8 +313,6 @@ public class RuneLite
 		setupSystemProps();
 		setupCompilerControl();
 
-		copyJagexCache();
-
 		System.setProperty("jagex.disableBouncyCastle", "true");
 		System.setProperty("jagex.userhome", RUNELITE_DIR.getAbsolutePath());
 
@@ -485,38 +492,6 @@ public class RuneLite
 		}
 
 		return builder.build();
-	}
-
-	private static void copyJagexCache()
-	{
-		Path from = Paths.get(System.getProperty("user.home"), "jagexcache");
-		Path to = Paths.get(System.getProperty("user.home"), ".runelite", "jagexcache");
-		if (Files.exists(to) || !Files.exists(from))
-		{
-			return;
-		}
-
-		log.info("Copying jagexcache from {} to {}", from, to);
-
-		// Recursively copy path https://stackoverflow.com/a/50418060
-		try (Stream<Path> stream = Files.walk(from))
-		{
-			stream.forEach(source ->
-			{
-				try
-				{
-					Files.copy(source, to.resolve(from.relativize(source)), COPY_ATTRIBUTES);
-				}
-				catch (IOException e)
-				{
-					throw new RuntimeException(e);
-				}
-			});
-		}
-		catch (Exception e)
-		{
-			log.warn("unable to copy jagexcache", e);
-		}
 	}
 
 	private void setupSystemProps()

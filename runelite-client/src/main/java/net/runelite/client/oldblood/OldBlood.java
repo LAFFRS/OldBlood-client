@@ -43,8 +43,18 @@ public final class OldBlood
 	public static final String HOST_PROPERTY = "oldblood.host";
 	public static final String HTTP_PORT_PROPERTY = "oldblood.httpPort";
 
-	/** OldBlood's own files under the player's .runelite folder (the HD download cache). */
-	public static final File DIR = new File(RuneLite.RUNELITE_DIR, "oldblood");
+	/**
+	 * OldBlood's own folder (~/.oldblood): the client's settings and caches, the launcher's downloads
+	 * and the HD add-on all live here, apart from the player's real RuneLite (~/.runelite).
+	 */
+	public static final File DIR = RuneLite.RUNELITE_DIR;
+
+	/**
+	 * The RuneLite Plugin Hub is off: OldBlood starts fresh, with only its own built-in plugins (and
+	 * the OldBlood HD add-on, which has its own download). Nothing is fetched from the Hub, nothing
+	 * listed in a profile's installed Hub plugins is loaded, and the Plugin Hub tab is hidden.
+	 */
+	public static final boolean PLUGIN_HUB = false;
 
 	private static final Properties BUNDLED = new Properties();
 

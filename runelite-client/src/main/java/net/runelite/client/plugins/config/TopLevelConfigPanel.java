@@ -34,6 +34,7 @@ import javax.swing.ImageIcon;
 import javax.swing.JPanel;
 import javax.swing.border.EmptyBorder;
 import net.runelite.client.eventbus.EventBus;
+import net.runelite.client.oldblood.OldBlood;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.ui.PluginPanel;
 import net.runelite.client.ui.components.materialtabs.MaterialTab;
@@ -84,7 +85,10 @@ class TopLevelConfigPanel extends PluginPanel
 
 		addTab(profilePanel, "profile_icon.png", "Profiles");
 
-		addTab(pluginHubPanelProvider, "plugin_hub_icon.png", "Plugin Hub");
+		if (OldBlood.PLUGIN_HUB)
+		{
+			addTab(pluginHubPanelProvider, "plugin_hub_icon.png", "Plugin Hub");
+		}
 
 		tabGroup.select(pluginListPanelTab);
 	}

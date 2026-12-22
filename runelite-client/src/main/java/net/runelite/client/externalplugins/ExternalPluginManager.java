@@ -62,6 +62,7 @@ import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.ExternalPluginsChanged;
 import net.runelite.client.events.ProfileChanged;
+import net.runelite.client.oldblood.OldBlood;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginInstantiationException;
 import net.runelite.client.plugins.PluginManager;
@@ -112,8 +113,11 @@ public class ExternalPluginManager
 		this.okHttpClient = okHttpClient;
 		this.gson = gson;
 
-		executor.scheduleWithFixedDelay(() -> externalPluginClient.submitPlugins(getInstalledExternalPlugins()),
-			new Random().nextInt(60), 180, TimeUnit.MINUTES);
+		if (OldBlood.PLUGIN_HUB)
+		{
+			executor.scheduleWithFixedDelay(() -> externalPluginClient.submitPlugins(getInstalledExternalPlugins()),
+				new Random().nextInt(60), 180, TimeUnit.MINUTES);
+		}
 	}
 
 	public void loadExternalPlugins() throws PluginInstantiationException
@@ -138,6 +142,13 @@ public class ExternalPluginManager
 		if (safeMode)
 		{
 			log.debug("External plugins are disabled in safe mode!");
+			return;
+		}
+
+		if (!OldBlood.PLUGIN_HUB)
+		{
+			// OldBlood starts fresh: Plugin Hub plugins never load, even if a profile lists them
+			log.debug("The Plugin Hub is off in OldBlood");
 			return;
 		}
 
@@ -403,6 +414,11 @@ public class ExternalPluginManager
 
 	public void install(String key)
 	{
+		if (!OldBlood.PLUGIN_HUB)
+		{
+			return;
+		}
+
 		Set<String> plugins = new HashSet<>(getInstalledExternalPlugins());
 		if (plugins.add(key))
 		{
