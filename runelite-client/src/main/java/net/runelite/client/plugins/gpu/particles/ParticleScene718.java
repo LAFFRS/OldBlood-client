@@ -43,7 +43,9 @@ import net.runelite.client.plugins.gpu.particles.Particle718Data.GraphicEmitter;
  *
  * Following the animation: each emitter's three corners (from the cache, the model's resting pose) are
  * matched once to the nearest vertices of the graphic's un-animated model; every frame those vertices are
- * read from the animated model the client draws.
+ * read from the animated model the client draws, and each corner keeps its resting offset from its vertex
+ * (OSRS's model of a graphic is not always the 718 one: 820's has 687 points to 718's 482, so a corner can
+ * sit 20 units from the nearest point). As the browser's ParticleScene718.ts.
  *
  * Output is in the GPU plugin's scene units: local coordinates (128 a tile), y down, plus the quad's half
  * size; then RGBA in 0..1. Eight floats a particle.
@@ -85,11 +87,14 @@ public final class ParticleScene718
 	{
 		final GraphicEmitter[] emitters;
 		final int[][] vertices;
+		/** Each corner's resting offset from its vertex: 9 per emitter. */
+		final double[] offsets;
 
-		Match(GraphicEmitter[] emitters, int[][] vertices)
+		Match(GraphicEmitter[] emitters, int[][] vertices, double[] offsets)
 		{
 			this.emitters = emitters;
 			this.vertices = vertices;
+			this.offsets = offsets;
 		}
 	}
 
@@ -163,6 +168,25 @@ public final class ParticleScene718
 		return best;
 	}
 
+	/** The corners' resting offsets from their matched vertices (9 per emitter). */
+	public static double[] cornerOffsets(Vertices model, GraphicEmitter[] emitters, int[][] vertices)
+	{
+		double[] out = new double[emitters.length * 9];
+		for (int e = 0; e < emitters.length; e++)
+		{
+			for (int k = 0; k < 3; k++)
+			{
+				int[] c = emitters[e].tri[k];
+				int v = vertices[e][k];
+				int o = e * 9 + k * 3;
+				out[o] = c[0] - model.x[v];
+				out[o + 1] = c[1] - model.y[v];
+				out[o + 2] = c[2] - model.z[v];
+			}
+		}
+		return out;
+	}
+
 	/** Each emitter's three corners matched to the nearest vertices of {@code model} (the graphic's resting pose). */
 	public static int[][] matchEmitterVertices(Vertices model, GraphicEmitter[] emitters)
 	{
@@ -234,7 +258,8 @@ public final class ParticleScene718
 		{
 			return null;
 		}
-		m = new Match(emitters, matchEmitterVertices(base, emitters));
+		int[][] vertices = matchEmitterVertices(base, emitters);
+		m = new Match(emitters, vertices, cornerOffsets(base, emitters, vertices));
 		matches.put(spotId, m);
 		return m;
 	}
@@ -297,7 +322,8 @@ public final class ParticleScene718
 				{
 					return; // a different model than matched: leave the corners where they were
 				}
-				double mx = animated.x[i], my = animated.y[i], mz = animated.z[i];
+				int o = pe.index * 9 + k * 3;
+				double mx = animated.x[i] + m.offsets[o], my = animated.y[i] + m.offsets[o + 1], mz = animated.z[i] + m.offsets[o + 2];
 				out[k * 3] = (x + mz * sin + mx * cos) * UNITS_PER_OSRS;
 				out[k * 3 + 1] = (y + my) * UNITS_PER_OSRS;
 				out[k * 3 + 2] = (z + mz * cos - mx * sin) * UNITS_PER_OSRS;

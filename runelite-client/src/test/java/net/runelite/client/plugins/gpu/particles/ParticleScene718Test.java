@@ -90,6 +90,26 @@ public class ParticleScene718Test
 	}
 
 	@Test
+	public void cornersKeepTheirRestingOffset()
+	{
+		// a model whose nearest points are not the corners themselves (as OSRS's 820 is not 718's)
+		Vertices m = new Vertices(2, new float[]{50, -50}, new float[]{-260, -10}, new float[]{-18, 11});
+		Particle718Data.GraphicEmitter[] emitters = Particle718Data.readGraphic(Particle718Fixtures.graphic820());
+		int[][] v = ParticleScene718.matchEmitterVertices(m, emitters);
+		double[] off = ParticleScene718.cornerOffsets(m, emitters, v);
+		for (int e = 0; e < emitters.length; e++)
+		{
+			for (int k = 0; k < 3; k++)
+			{
+				int o = e * 9 + k * 3;
+				assertEquals(emitters[e].tri[k][0], m.x[v[e][k]] + off[o], 0);
+				assertEquals(emitters[e].tri[k][1], m.y[v[e][k]] + off[o + 1], 0);
+				assertEquals(emitters[e].tri[k][2], m.z[v[e][k]] + off[o + 2], 0);
+			}
+		}
+	}
+
+	@Test
 	public void playsFollowsAndEnds()
 	{
 		ParticleScene718 s = scene(model820(0));
