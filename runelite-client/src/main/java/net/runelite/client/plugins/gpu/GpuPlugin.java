@@ -51,6 +51,7 @@ import net.runelite.api.GameObject;
 import net.runelite.api.GameState;
 import net.runelite.api.Model;
 import net.runelite.api.Perspective;
+import net.runelite.api.Player;
 import net.runelite.api.Projection;
 import net.runelite.api.Renderable;
 import net.runelite.api.Scene;
@@ -58,6 +59,7 @@ import net.runelite.api.TextureProvider;
 import net.runelite.api.TileObject;
 import net.runelite.api.WorldEntity;
 import net.runelite.api.WorldView;
+import net.runelite.api.coords.LocalPoint;
 import net.runelite.api.events.BeforeRender;
 import net.runelite.api.events.CommandExecuted;
 import net.runelite.api.events.GameStateChanged;
@@ -75,6 +77,9 @@ import net.runelite.client.plugins.PluginManager;
 import net.runelite.client.plugins.gpu.config.AntiAliasingMode;
 import net.runelite.client.plugins.gpu.config.UIScalingMode;
 import net.runelite.client.plugins.gpu.particles.ParticleTracker718;
+import net.runelite.client.plugins.realweather.WeatherFrame;
+import net.runelite.client.plugins.realweather.WeatherParticles;
+import net.runelite.client.plugins.realweather.WeatherState;
 import net.runelite.client.plugins.gpu.template.Template;
 import net.runelite.client.ui.ClientUI;
 import net.runelite.client.ui.DrawManager;
@@ -147,6 +152,14 @@ public class GpuPlugin extends Plugin implements DrawCallbacks
 	private int particleCount;
 	private final float[] particleView = new float[16];
 	private final float[] particleProj = new float[16];
+
+	/** Real Weather (plugins.realweather): its frame is read from WeatherState, drawn by WeatherPass. */
+	private WeatherFrame weatherFrame;
+	private WeatherParticles weatherParticles;
+	private WeatherPass weatherPass;
+	private int weatherCount;
+	private int weatherViewportWidth;
+	private int weatherViewportHeight;
 
 	private Canvas canvas;
 	private AWTContext awtContext;
@@ -483,6 +496,15 @@ public class GpuPlugin extends Plugin implements DrawCallbacks
 				}
 				particleTracker = null;
 				particleCount = 0;
+
+				if (weatherPass != null)
+				{
+					weatherPass.free();
+					weatherPass = null;
+				}
+				weatherParticles = null;
+				weatherCount = 0;
+				weatherFrame = null;
 
 				shutdownInterfaceTexture();
 				shutdownProgram();
@@ -1027,10 +1049,21 @@ public class GpuPlugin extends Plugin implements DrawCallbacks
 
 		// Setup uniforms
 		final int drawDistance = getDrawDistance();
-		final int fogDepth = config.fogDepth();
+		int fogDepth = config.fogDepth();
 		final int sky = client.getSkyboxColor();
+		float fogR = (sky >> 16 & 0xFF) / 255f, fogG = (sky >> 8 & 0xFF) / 255f, fogB = (sky & 0xFF) / 255f;
+		final WeatherFrame weather = weatherFrame;
+		if (weather != null && weather.fogReach > 0.005)
+		{
+			// Real Weather's distance fog: reaches in a share of the draw distance, greyed toward the weather's fog
+			fogDepth = Math.max(fogDepth, (int) Math.round(weather.fogReach * drawDistance));
+			float m = (float) weather.fogMix;
+			fogR += (weather.fogR - fogR) * m;
+			fogG += (weather.fogG - fogG) * m;
+			fogB += (weather.fogB - fogB) * m;
+		}
 		glUniform1i(uniUseFog, fogDepth > 0 ? 1 : 0);
-		glUniform4f(uniFogColor, (sky >> 16 & 0xFF) / 255f, (sky >> 8 & 0xFF) / 255f, (sky & 0xFF) / 255f, 1f);
+		glUniform4f(uniFogColor, fogR, fogG, fogB, 1f);
 		glUniform1i(uniFogDepth, fogDepth);
 		glUniform1i(uniDrawDistance, drawDistance * Perspective.LOCAL_TILE_SIZE);
 		glUniform1i(uniExpandedMapLoadingChunks, client.getExpandedMapLoading());
@@ -1055,7 +1088,7 @@ public class GpuPlugin extends Plugin implements DrawCallbacks
 		Mat4.mul(projectionMatrix, Mat4.translate(-cameraX, -cameraY, -cameraZ));
 		glUniformMatrix4fv(uniWorldProj, false, projectionMatrix);
 
-		if (particles718)
+		if (particles718 || weatherFrame != null)
 		{
 			// the same world projection split in two, so particles can face the camera in view space
 			float[] proj = Mat4.scale(client.getScale(), client.getScale(), 1);
@@ -1065,6 +1098,8 @@ public class GpuPlugin extends Plugin implements DrawCallbacks
 			Mat4.mul(view, Mat4.translate(-cameraX, -cameraY, -cameraZ));
 			System.arraycopy(proj, 0, particleProj, 0, 16);
 			System.arraycopy(view, 0, particleView, 0, 16);
+			weatherViewportWidth = viewportWidth;
+			weatherViewportHeight = viewportHeight;
 		}
 
 		glUniformMatrix4fv(uniEntityProj, false, IDENTITY);
@@ -1126,6 +1161,7 @@ public class GpuPlugin extends Plugin implements DrawCallbacks
 		if (scene.getWorldViewId() == WorldView.TOPLEVEL)
 		{
 			drawParticles718();
+			drawWeather();
 			postDrawToplevel();
 		}
 		else
@@ -1150,9 +1186,103 @@ public class GpuPlugin extends Plugin implements DrawCallbacks
 		checkGLErrors();
 	}
 
+	/** Real Weather: rain, snow and hail, then the weather's light over the scene. */
+	private void drawWeather()
+	{
+		WeatherFrame frame = weatherFrame;
+		if (frame == null || (weatherCount <= 0 && !frame.shaded()))
+		{
+			return;
+		}
+		if (weatherPass == null)
+		{
+			weatherPass = new WeatherPass();
+		}
+		weatherPass.draw(frame, weatherParticles != null ? weatherParticles.data() : null, weatherCount, particleView, particleProj,
+			weatherViewportWidth, weatherViewportHeight, glProgram);
+		WeatherState.gpuDrew();
+		checkGLErrors();
+	}
+
+	/** Moves Real Weather's drops on (client thread, before the frame is drawn). */
+	private void updateWeather()
+	{
+		WeatherFrame frame = client.getGameState() == GameState.LOGGED_IN ? WeatherState.frame() : null;
+		weatherFrame = frame;
+		Player player = client.getLocalPlayer();
+		if (frame == null || player == null)
+		{
+			weatherCount = 0;
+			return;
+		}
+		if (weatherParticles == null)
+		{
+			weatherParticles = new WeatherParticles();
+		}
+		try
+		{
+			LocalPoint lp = player.getLocalLocation();
+			WorldView wv = client.getTopLevelWorldView();
+			int plane = wv.getPlane();
+			weatherCount = weatherParticles.update(frame, WeatherState.quality(), lp.getX(), lp.getY(), plane,
+				System.currentTimeMillis(), new SceneGround(wv, plane));
+		}
+		catch (RuntimeException e)
+		{
+			// weather must never break a frame
+			log.warn("Real Weather failed, clearing the drops", e);
+			weatherParticles = null;
+			weatherCount = 0;
+		}
+	}
+
+	/** Heights and roofs from the top-level scene, for WeatherParticles. */
+	private static final class SceneGround implements WeatherParticles.Ground
+	{
+		private final WorldView wv;
+		private final int plane;
+		private final int[][][] heights;
+		private final byte[][][] settings;
+
+		SceneGround(WorldView wv, int plane)
+		{
+			this.wv = wv;
+			this.plane = plane;
+			this.heights = wv.getTileHeights();
+			this.settings = wv.getTileSettings();
+		}
+
+		@Override
+		public Integer height(int localX, int localY)
+		{
+			int sx = localX >> 7, sy = localY >> 7;
+			if (heights == null || localX < 0 || localY < 0 || sx >= wv.getSizeX() - 1 || sy >= wv.getSizeY() - 1)
+			{
+				return null;
+			}
+			int level = plane < 3 && settings != null && (settings[1][sx][sy] & 2) == 2 ? plane + 1 : plane; // bridges
+			return wv.getTileHeight(localX, localY, level);
+		}
+
+		@Override
+		public boolean sheltered(int localX, int localY)
+		{
+			int sx = localX >> 7, sy = localY >> 7;
+			if (settings == null || localX < 0 || localY < 0 || sx >= wv.getSizeX() || sy >= wv.getSizeY())
+			{
+				return true;
+			}
+			return WeatherState.roofed(settings, wv.getScene() != null ? wv.getScene().getTiles() : null, plane, sx, sy);
+		}
+	}
+
 	@Subscribe
 	public void onBeforeRender(BeforeRender event)
 	{
+		if (lwjglInitted)
+		{
+			updateWeather();
+		}
 		if (!particles718 || !lwjglInitted)
 		{
 			return;

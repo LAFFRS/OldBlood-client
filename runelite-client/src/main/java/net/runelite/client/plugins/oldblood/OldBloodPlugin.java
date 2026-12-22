@@ -63,6 +63,8 @@ import net.runelite.client.game.SpriteManager;
 import net.runelite.client.game.SpriteOverride;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
+import net.runelite.client.plugins.realweather.ServerWeather;
+import net.runelite.client.plugins.realweather.WeatherState;
 import net.runelite.client.ui.overlay.OverlayManager;
 import net.runelite.client.util.Text;
 
@@ -296,6 +298,7 @@ public class OldBloodPlugin extends Plugin
 	}
 
 	/**
+	 * The server's world weather comes the same way (ServerWeather): kept for Real Weather and hidden.
 	 * On a world with voice chat the server sends this login's voice key as a game message: it is
 	 * kept for OldBlood Voice (which may be switched on later) and taken out of the chatbox here,
 	 * in the plugin that is always on, so nobody sees it whether they use voice or not.
@@ -309,12 +312,24 @@ public class OldBloodPlugin extends Plugin
 			{
 				return;
 			}
-			String key = VoiceProtocol.keyFromMessage(event.getMessage());
-			if (key == null)
+			ServerWeather weather = ServerWeather.fromMessage(event.getMessage(), System.currentTimeMillis());
+			String key = weather == null ? VoiceProtocol.keyFromMessage(event.getMessage()) : null;
+			if (weather == null && key == null)
 			{
-				return;
+				// an unknown "[weather] " line (a newer server) is hidden too
+				if (event.getMessage() == null || !event.getMessage().startsWith(ServerWeather.PREFIX))
+				{
+					return;
+				}
 			}
-			voiceKeys.set(key);
+			if (weather != null)
+			{
+				WeatherState.setServer(weather); // the world weather, for Real Weather (plugins.realweather)
+			}
+			if (key != null)
+			{
+				voiceKeys.set(key);
+			}
 			ChatLineBuffer buffer = client.getChatLineMap().get(ChatMessageType.GAMEMESSAGE.getType());
 			if (buffer != null)
 			{

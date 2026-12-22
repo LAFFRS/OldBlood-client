@@ -76,6 +76,7 @@ public class ShaderTest
 			GpuPlugin.PROGRAM,
 			GpuPlugin.UI_PROGRAM,
 			ParticlePass718.PROGRAM,
+			WeatherPass.PROGRAM,
 		};
 
 		for (Template t : templates)
