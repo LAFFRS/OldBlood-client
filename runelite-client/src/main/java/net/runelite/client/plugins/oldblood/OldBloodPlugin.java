@@ -51,6 +51,8 @@ import net.runelite.api.events.CommandExecuted;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.HitsplatApplied;
 import net.runelite.api.events.MenuOpened;
+import net.runelite.api.events.NpcDespawned;
+import net.runelite.api.events.OverheadTextChanged;
 import net.runelite.api.events.PostItemComposition;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.VarbitID;
@@ -137,6 +139,7 @@ public class OldBloodPlugin extends Plugin
 	static final int[] FRAME_GROUPS = {548, 161, 164};
 
 	private final OldHitOverlay hitOverlay = new OldHitOverlay();
+	private final ShopLabelOverlay shopLabelOverlay = new ShopLabelOverlay();
 	private SoftwareParticleOverlay718 particleOverlay;
 	private boolean hintShown;
 	private boolean barsOn;
@@ -152,6 +155,7 @@ public class OldBloodPlugin extends Plugin
 	protected void startUp()
 	{
 		overlayManager.add(hitOverlay);
+		overlayManager.add(shopLabelOverlay);
 		particleOverlay = new SoftwareParticleOverlay718(client);
 		overlayManager.add(particleOverlay);
 		clientThread.invoke(() ->
@@ -207,6 +211,8 @@ public class OldBloodPlugin extends Plugin
 	{
 		overlayManager.remove(hitOverlay);
 		hitOverlay.clear();
+		overlayManager.remove(shopLabelOverlay);
+		shopLabelOverlay.clear();
 		if (particleOverlay != null)
 		{
 			overlayManager.remove(particleOverlay);
@@ -254,6 +260,33 @@ public class OldBloodPlugin extends Plugin
 		});
 	}
 
+	/**
+	 * A name label over an NPC (the home's ::shopnames, marked by the server with ShopLabelOverlay.TAG): drawn small and
+	 * just over the head by ShopLabelOverlay, so the game's own bold line above the head is blanked. Other overhead
+	 * text is left alone.
+	 */
+	@Subscribe
+	public void onOverheadTextChanged(OverheadTextChanged event)
+	{
+		try
+		{
+			if (shopLabelOverlay.offer(event.getActor(), event.getOverheadText(), System.currentTimeMillis()))
+			{
+				event.getActor().setOverheadText("");
+			}
+		}
+		catch (RuntimeException | LinkageError e)
+		{
+			log.warn("OldBlood: {} failed", "onOverheadTextChanged", e);
+		}
+	}
+
+	@Subscribe
+	public void onNpcDespawned(NpcDespawned event)
+	{
+		shopLabelOverlay.forget(event.getNpc());
+	}
+
 	@Subscribe
 	public void onGameStateChanged(GameStateChanged event)
 	{
@@ -276,6 +309,7 @@ public class OldBloodPlugin extends Plugin
 		if (event.getGameState() != GameState.LOGGED_IN)
 		{
 			hitOverlay.clear();
+			shopLabelOverlay.clear();
 		}
 		else if (!hintShown)
 		{
