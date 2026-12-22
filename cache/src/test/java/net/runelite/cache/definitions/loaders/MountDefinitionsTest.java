@@ -61,22 +61,29 @@ import org.junit.rules.TemporaryFolder;
  * code. These tests check the two things it relies on:
  * <ul>
  *   <li>the mount NPC definition, in the bytes {@code tools/oldblood/mounts/build_mounts.cjs}
- *   writes, decodes to size 1, no options, no minimap dot, not clickable, with the mount's own
+ *   writes, decodes to size 3, no options, no minimap dot, not clickable, with the mount's own
  *   stand/walk/run sequences and the base creature's models and recolours;</li>
  *   <li>the animation the client picks from those definitions: stand when still, walk on a
  *   one-step move, run on a two-step move (walk if there is no run sequence), and for the rider
  *   the render-animation slot for the same move.</li>
  * </ul>
  * {@link #realCacheMounts()} also checks a real cache when {@code OLDBLOOD_CACHE} points at one.
+ *
+ * <p>Size 3: the vanilla client draws one actor per tile centre and players win, and only size-1
+ * NPCs take part in that rule, so a size-1 mount would be hidden under its rider. The server keeps
+ * the size-3 mount one tile west and south of its rider; an NPC is drawn at tile*128 + size*64, so
+ * it lands on the rider's tile centre whichever way it faces. Neither creature has a run, so the
+ * mount's run (49936 + mount) is its walk played twice as fast.
  */
 public class MountDefinitionsTest
 {
 	// mounts.json (server/plugins/oldblood/summoning/data/mounts.json)
 	private static final int UNICORN_BASE = 2837, UNICORN_MOUNT = 57900;
-	private static final int UNICORN_STAND = 6374, UNICORN_WALK = 6373, UNICORN_RUN = 6373;
+	private static final int UNICORN_STAND = 6374, UNICORN_WALK = 6373, UNICORN_RUN = 49936;
 	private static final int TERRORBIRD_BASE = 2064, TERRORBIRD_MOUNT = 57901;
-	private static final int TERRORBIRD_STAND = 1008, TERRORBIRD_WALK = 1007, TERRORBIRD_RUN = 1007;
+	private static final int TERRORBIRD_STAND = 1008, TERRORBIRD_WALK = 1007, TERRORBIRD_RUN = 49937;
 	private static final int RIDER_SEQ_BASE = 49900;
+	private static final int MOUNT_SIZE = 3;
 
 	// The vanilla client's player render-animation slots, in the order the appearance block sends them.
 	private static final int SLOT_IDLE = 0, SLOT_TURN = 1, SLOT_WALK = 2, SLOT_BACK = 3, SLOT_LEFT = 4,
@@ -91,7 +98,7 @@ public class MountDefinitionsTest
 		byte[] bytes = new Encoder()
 			.op(1).u8(2).u16(25755).u16(25756)          // the unicorn's models
 			.op(2).str("Unicorn mount")
-			.op(12).u8(1)                               // size 1, centred on the rider's tile
+			.op(12).u8(MOUNT_SIZE)                      // size 3, one tile SW of the rider: drawn on its centre
 			.op(13).u16(UNICORN_STAND)
 			.op(17).u16(UNICORN_WALK).u16(UNICORN_WALK).u16(UNICORN_WALK).u16(UNICORN_WALK)
 			.op(114).u16(UNICORN_RUN)                   // rev-243 run sequence
@@ -105,7 +112,10 @@ public class MountDefinitionsTest
 		NpcDefinition def = new NpcLoader().load(UNICORN_MOUNT, bytes);
 
 		assertEquals("Unicorn mount", def.name);
-		assertEquals(1, def.size);
+		assertEquals(MOUNT_SIZE, def.size);
+		// Drawn at its tile * 128 + size * 64: one tile west of the rider is the rider's centre.
+		int riderTile = 3222;
+		assertEquals(riderTile * 128 + 64, (riderTile - 1) * 128 + def.size * 64);
 		assertArrayEquals(new int[]{25755, 25756}, def.models);
 		assertArrayEquals(new short[]{926}, def.recolorToFind);
 		assertArrayEquals(new short[]{10304}, def.recolorToReplace);
@@ -257,10 +267,13 @@ public class MountDefinitionsTest
 			checkMount(npcs.get(UNICORN_MOUNT), npcs.get(UNICORN_BASE), UNICORN_STAND, UNICORN_WALK, UNICORN_RUN);
 			checkMount(npcs.get(TERRORBIRD_MOUNT), npcs.get(TERRORBIRD_BASE), TERRORBIRD_STAND, TERRORBIRD_WALK, TERRORBIRD_RUN);
 
+			checkRun(seqs.get(UNICORN_RUN), seqs.get(UNICORN_WALK));
+			checkRun(seqs.get(TERRORBIRD_RUN), seqs.get(TERRORBIRD_WALK));
+
 			for (int id = RIDER_SEQ_BASE; id < RIDER_SEQ_BASE + 100; id++)
 			{
 				SequenceDefinition seq = seqs.get(id);
-				if (seq == null)
+				if (seq == null || id == UNICORN_RUN || id == TERRORBIRD_RUN)
 				{
 					continue;
 				}
@@ -288,7 +301,7 @@ public class MountDefinitionsTest
 		{
 			return; // build_mounts.cjs has not been run on this cache yet
 		}
-		assertEquals(1, mount.size);
+		assertEquals(MOUNT_SIZE, mount.size);
 		assertNoOps(mount.ops);
 		assertFalse(mount.isMinimapVisible);
 		assertFalse(mount.isInteractable);
@@ -300,6 +313,17 @@ public class MountDefinitionsTest
 		assertArrayEquals(base.recolorToFind, mount.recolorToFind);
 		assertArrayEquals(base.recolorToReplace, mount.recolorToReplace);
 		assertEquals(base.rotationSpeed, mount.rotationSpeed);
+	}
+
+	/** A mount's run: its walk's frames, played twice as fast (so the legs keep pace at two tiles a tick). */
+	private static void checkRun(SequenceDefinition run, SequenceDefinition walk)
+	{
+		if (run == null)
+		{
+			return; // build_mounts.cjs has not been run on this cache yet
+		}
+		assertArrayEquals(walk.frameIDs, run.frameIDs);
+		assertTrue("run twice as fast", Math.abs(sum(run.frameLengths) * 2 - sum(walk.frameLengths)) <= 1);
 	}
 
 	/**
@@ -343,7 +367,7 @@ public class MountDefinitionsTest
 	private static byte[] mountBytes(int stand, int walk, int run)
 	{
 		Encoder e = new Encoder()
-			.op(12).u8(1)
+			.op(12).u8(MOUNT_SIZE)
 			.op(13).u16(stand)
 			.op(17).u16(walk).u16(walk).u16(walk).u16(walk)
 			.op(93)
