@@ -87,4 +87,10 @@ public @interface PluginDescriptor
 	boolean developerPlugin() default false;
 
 	boolean loadInSafeMode() default true;
+
+	/**
+	 * OldBlood: always on. The plugin list and its settings page show no on/off switch, a saved "off" is
+	 * ignored and it can't be switched off (Real Weather: the weather is the server's, the same for everyone).
+	 */
+	boolean alwaysOn() default false;
 }

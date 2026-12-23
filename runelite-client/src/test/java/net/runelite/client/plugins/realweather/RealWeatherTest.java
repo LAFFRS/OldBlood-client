@@ -188,6 +188,38 @@ public class RealWeatherTest
 	}
 
 	@Test
+	public void nothingSwitchesTheWeatherOff()
+	{
+		// owner 2026-12-23: adjust the look, never turn the weather or an effect on or off
+		assertTrue("Real Weather can be switched off",
+			RealWeatherPlugin.class.getAnnotation(net.runelite.client.plugins.PluginDescriptor.class).alwaysOn());
+		for (java.lang.reflect.Method m : RealWeatherConfig.class.getDeclaredMethods())
+		{
+			net.runelite.client.config.ConfigItem item = m.getAnnotation(net.runelite.client.config.ConfigItem.class);
+			if (item == null)
+			{
+				continue;
+			}
+			assertTrue(item.keyName() + " is an on/off tick", item.hidden() || m.getReturnType() != boolean.class);
+			net.runelite.client.config.Range range = m.getAnnotation(net.runelite.client.config.Range.class);
+			assertTrue(item.keyName() + " slider reaches zero", range == null || range.min() > 0);
+		}
+		RealWeatherConfig dragged = (RealWeatherConfig) java.lang.reflect.Proxy.newProxyInstance(
+			RealWeatherConfig.class.getClassLoader(), new Class<?>[]{RealWeatherConfig.class}, (proxy, method, args) ->
+			{
+				if (method.getName().equals("fogAmount"))
+				{
+					return 0; // a saved 0 from before the slider stopped above zero
+				}
+				return method.getReturnType() == boolean.class ? Boolean.FALSE : null;
+			});
+		WeatherOptions o = WeatherOptions.from(dragged);
+		assertTrue(o.weather && o.wetSurfaces && o.fog && o.lightning && o.weatherAudio && !o.reducedEffects);
+		assertTrue(o.fogAmount > 0);
+		assertEquals(RealWeatherConfig.Quality.MEDIUM, o.quality);
+	}
+
+	@Test
 	public void windBlowsWhereTheServerSays()
 	{
 		WeatherFrame frame = settle(3222, 3218, true, false, WeatherOptions.defaults(), server(WeatherKind.STORM, false));

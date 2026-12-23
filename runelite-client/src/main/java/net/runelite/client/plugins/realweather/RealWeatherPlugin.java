@@ -56,7 +56,9 @@ import net.runelite.client.ui.overlay.OverlayManager;
 @PluginDescriptor(
 	name = "Real Weather",
 	description = "The world's weather (the same for everyone): rain, snow, fog, storms and the day and night cycle",
-	tags = {"weather", "rain", "snow", "fog", "day", "night", "oldblood"}
+	tags = {"weather", "rain", "snow", "fog", "day", "night", "oldblood"},
+	// OldBlood (owner 2026-12-23): the weather is the server's, the same for everyone; no switch turns it off
+	alwaysOn = true
 )
 public class RealWeatherPlugin extends Plugin
 {

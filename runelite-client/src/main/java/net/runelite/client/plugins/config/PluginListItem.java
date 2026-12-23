@@ -162,7 +162,7 @@ class PluginListItem extends JPanel implements SearchablePlugin
 		onOffToggle = new PluginToggleButton();
 		onOffToggle.setConflicts(pluginConfig.getConflicts());
 		buttonPanel.add(onOffToggle);
-		if (pluginConfig.getPlugin() != null)
+		if (pluginConfig.getPlugin() != null && !pluginConfig.isAlwaysOn())
 		{
 			onOffToggle.addActionListener(i ->
 			{

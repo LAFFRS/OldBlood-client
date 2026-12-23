@@ -230,7 +230,7 @@ class ConfigPanel extends PluginPanel
 
 		PluginListItem.addLabelPopupMenu(title, pluginConfig.createSupportMenuItem(), uninstallItem);
 
-		if (pluginConfig.getPlugin() != null)
+		if (pluginConfig.getPlugin() != null && !pluginConfig.isAlwaysOn())
 		{
 			pluginToggle.setConflicts(pluginConfig.getConflicts());
 			pluginToggle.setSelected(pluginManager.isPluginActive(pluginConfig.getPlugin()));
