@@ -62,7 +62,8 @@ import org.junit.rules.TemporaryFolder;
  * <ul>
  *   <li>the mount NPC definition, in the bytes {@code tools/oldblood/mounts/build_mounts.cjs}
  *   writes, decodes to size 3, no options, no minimap dot, not clickable, with the mount's own
- *   stand/walk/run sequences and the base creature's models and recolours;</li>
+ *   stand/walk/run sequences, the base creature's models with its saddle model after them (an
+ *   int-id model list, opcode 61), and the base's recolours;</li>
  *   <li>the animation the client picks from those definitions: stand when still, walk on a
  *   one-step move, run on a two-step move (walk if there is no run sequence), and for the rider
  *   the render-animation slot for the same move.</li>
@@ -83,6 +84,8 @@ public class MountDefinitionsTest
 	private static final int TERRORBIRD_BASE = 2064, TERRORBIRD_MOUNT = 57901;
 	private static final int TERRORBIRD_STAND = 1008, TERRORBIRD_WALK = 1007, TERRORBIRD_RUN = 49937;
 	private static final int RIDER_SEQ_BASE = 49900;
+	// tools/oldblood/mounts/ids.json: a mount's saddle is model 364800 + its place in mounts.json.
+	private static final int SADDLE_MODEL_BASE = 364800;
 	private static final int MOUNT_SIZE = 3;
 
 	// The vanilla client's player render-animation slots, in the order the appearance block sends them.
@@ -96,7 +99,7 @@ public class MountDefinitionsTest
 	public void mountNpcDefinitionDecodes()
 	{
 		byte[] bytes = new Encoder()
-			.op(1).u8(2).u16(25755).u16(25756)          // the unicorn's models
+			.op(61).u8(3).u32(25755).u32(25756).u32(SADDLE_MODEL_BASE) // the unicorn's models and its saddle
 			.op(2).str("Unicorn mount")
 			.op(12).u8(MOUNT_SIZE)                      // size 3, one tile SW of the rider: drawn on its centre
 			.op(13).u16(UNICORN_STAND)
@@ -116,7 +119,7 @@ public class MountDefinitionsTest
 		// Drawn at its tile * 128 + size * 64: one tile west of the rider is the rider's centre.
 		int riderTile = 3222;
 		assertEquals(riderTile * 128 + 64, (riderTile - 1) * 128 + def.size * 64);
-		assertArrayEquals(new int[]{25755, 25756}, def.models);
+		assertArrayEquals(new int[]{25755, 25756, SADDLE_MODEL_BASE}, def.models);
 		assertArrayEquals(new short[]{926}, def.recolorToFind);
 		assertArrayEquals(new short[]{10304}, def.recolorToReplace);
 		assertNoOps(def.ops);
@@ -264,8 +267,16 @@ public class MountDefinitionsTest
 				assertNotNull("seq " + id + " missing", seqs.get(id));
 			}
 
-			checkMount(npcs.get(UNICORN_MOUNT), npcs.get(UNICORN_BASE), UNICORN_STAND, UNICORN_WALK, UNICORN_RUN);
-			checkMount(npcs.get(TERRORBIRD_MOUNT), npcs.get(TERRORBIRD_BASE), TERRORBIRD_STAND, TERRORBIRD_WALK, TERRORBIRD_RUN);
+			checkMount(npcs.get(UNICORN_MOUNT), npcs.get(UNICORN_BASE), UNICORN_STAND, UNICORN_WALK, UNICORN_RUN, SADDLE_MODEL_BASE);
+			checkMount(npcs.get(TERRORBIRD_MOUNT), npcs.get(TERRORBIRD_BASE), TERRORBIRD_STAND, TERRORBIRD_WALK, TERRORBIRD_RUN, SADDLE_MODEL_BASE + 1);
+			if (npcs.get(UNICORN_MOUNT) != null)
+			{
+				Index models = store.getIndex(IndexType.MODELS);
+				for (int saddle : new int[]{SADDLE_MODEL_BASE, SADDLE_MODEL_BASE + 1})
+				{
+					assertNotNull("saddle model " + saddle + " missing", models.getArchive(saddle));
+				}
+			}
 
 			checkRun(seqs.get(UNICORN_RUN), seqs.get(UNICORN_WALK));
 			checkRun(seqs.get(TERRORBIRD_RUN), seqs.get(TERRORBIRD_WALK));
@@ -295,7 +306,7 @@ public class MountDefinitionsTest
 		assertEquals(name, walk, def.walkingAnimation);
 	}
 
-	private static void checkMount(NpcDefinition mount, NpcDefinition base, int stand, int walk, int run)
+	private static void checkMount(NpcDefinition mount, NpcDefinition base, int stand, int walk, int run, int saddle)
 	{
 		if (mount == null)
 		{
@@ -309,7 +320,9 @@ public class MountDefinitionsTest
 		assertEquals(stand, mount.standingAnimation);
 		assertEquals(walk, mount.walkingAnimation);
 		assertEquals(run, movementSequence(mount, 2));
-		assertArrayEquals(base.models, mount.models);
+		int[] models = java.util.Arrays.copyOf(base.models, base.models.length + 1);
+		models[base.models.length] = saddle;
+		assertArrayEquals(models, mount.models);
 		assertArrayEquals(base.recolorToFind, mount.recolorToFind);
 		assertArrayEquals(base.recolorToReplace, mount.recolorToReplace);
 		assertEquals(base.rotationSpeed, mount.rotationSpeed);
@@ -410,6 +423,11 @@ public class MountDefinitionsTest
 			out.write((v >> 8) & 0xFF);
 			out.write(v & 0xFF);
 			return this;
+		}
+
+		Encoder u32(int v)
+		{
+			return u16(v >>> 16).u16(v & 0xFFFF);
 		}
 
 		Encoder str(String s)
