@@ -67,6 +67,9 @@ public class RealWeatherPlugin extends Plugin
 	private RealWeatherConfig config;
 
 	@Inject
+	private ConfigManager configManager;
+
+	@Inject
 	private OverlayManager overlayManager;
 
 	@Inject
@@ -85,6 +88,14 @@ public class RealWeatherPlugin extends Plugin
 	@Override
 	protected void startUp()
 	{
+		// the weather, wind and day length are the server's: drop any old personal pick
+		for (String key : RealWeatherConfig.REMOVED_KEYS)
+		{
+			if (configManager.getConfiguration(RealWeatherConfig.GROUP, key) != null)
+			{
+				configManager.unsetConfiguration(RealWeatherConfig.GROUP, key);
+			}
+		}
 		readOptions();
 		overlayManager.add(overlay);
 	}

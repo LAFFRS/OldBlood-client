@@ -166,8 +166,25 @@ public class RealWeatherTest
 		assertTrue(!indoors.outdoor);
 
 		assertEquals(WeatherKind.SNOW, settle(3222, 3218, true, false, o, server(WeatherKind.SNOW, true)).kind);
-		assertEquals(WeatherKind.CLEAR, settle(3222, 3218, true, false, o.withPreview(WeatherKind.CLEAR), server(WeatherKind.STORM, false)).kind);
 		assertEquals("without the server it stays clear", WeatherKind.CLEAR, settle(3222, 3218, true, false, o, null).kind);
+	}
+
+	@Test
+	public void noSettingPicksTheWeatherWindOrTime()
+	{
+		// owner rule: the weather is the server's; a player only chooses how it is drawn
+		java.util.Set<String> removed = new java.util.HashSet<>(java.util.Arrays.asList(RealWeatherConfig.REMOVED_KEYS));
+		for (java.lang.reflect.Method m : RealWeatherConfig.class.getDeclaredMethods())
+		{
+			net.runelite.client.config.ConfigItem item = m.getAnnotation(net.runelite.client.config.ConfigItem.class);
+			if (item == null)
+			{
+				continue;
+			}
+			assertTrue(item.keyName() + " is a weather/wind/day-length pick", !removed.contains(item.keyName()));
+			assertTrue(item.keyName() + " returns a weather kind", m.getReturnType() != WeatherKind.class);
+		}
+		assertEquals(90, WeatherOptions.DAY_NIGHT_CYCLE_MINUTES);
 	}
 
 	@Test

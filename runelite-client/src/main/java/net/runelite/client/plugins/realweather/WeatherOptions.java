@@ -24,13 +24,22 @@
  */
 package net.runelite.client.plugins.realweather;
 
-/** A snapshot of {@link RealWeatherConfig}, read once when it changes, so a frame never reads the config. */
+/**
+ * A snapshot of {@link RealWeatherConfig}, read once when it changes, so a frame never reads the config.
+ * Only how the weather is drawn comes from the player; the weather, wind and day length are the server's,
+ * the same for everyone (the fixed values here match the browser client's).
+ */
 public final class WeatherOptions
 {
+	/** Real minutes in one in-game day: the shared cycle, the same on every client. */
+	public static final int DAY_NIGHT_CYCLE_MINUTES = 90;
+	/** Seconds one server front takes to blend into the next. */
+	public static final double TRANSITION_SECONDS = 25;
+	/** Which kinds may show where: always the browser's defaults, never a player's choice. */
+	public static final WeatherClimate.Patterns PATTERNS = WeatherClimate.Patterns.DEFAULTS;
+
 	public final boolean weather;
-	public final WeatherKind preview;
 	public final boolean lighting;
-	public final int dayNightCycleMinutes;
 	public final double nightBrightness;
 	public final boolean wetSurfaces;
 	public final boolean fog;
@@ -39,19 +48,12 @@ public final class WeatherOptions
 	public final boolean reducedEffects;
 	public final RealWeatherConfig.Quality quality;
 	public final boolean weatherAudio;
-	public final RealWeatherConfig.Wind windDirection;
-	public final double transitionSeconds;
-	public final WeatherClimate.Patterns patterns;
 
-	WeatherOptions(boolean weather, WeatherKind preview, boolean lighting, int dayNightCycleMinutes, double nightBrightness,
-		boolean wetSurfaces, boolean fog, double fogAmount, boolean lightning, boolean reducedEffects,
-		RealWeatherConfig.Quality quality, boolean weatherAudio, RealWeatherConfig.Wind windDirection, double transitionSeconds,
-		WeatherClimate.Patterns patterns)
+	WeatherOptions(boolean weather, boolean lighting, double nightBrightness, boolean wetSurfaces, boolean fog, double fogAmount,
+		boolean lightning, boolean reducedEffects, RealWeatherConfig.Quality quality, boolean weatherAudio)
 	{
 		this.weather = weather;
-		this.preview = preview;
 		this.lighting = lighting;
-		this.dayNightCycleMinutes = Math.max(5, Math.min(1440, dayNightCycleMinutes));
 		this.nightBrightness = Math.max(0.3, Math.min(1, nightBrightness));
 		this.wetSurfaces = wetSurfaces;
 		this.fog = fog;
@@ -60,31 +62,17 @@ public final class WeatherOptions
 		this.reducedEffects = reducedEffects;
 		this.quality = quality != null ? quality : RealWeatherConfig.Quality.MEDIUM;
 		this.weatherAudio = weatherAudio;
-		this.windDirection = windDirection != null ? windDirection : RealWeatherConfig.Wind.AUTOMATIC;
-		this.transitionSeconds = Math.max(2, Math.min(120, transitionSeconds));
-		this.patterns = patterns;
 	}
 
 	public static WeatherOptions from(RealWeatherConfig c)
 	{
-		RealWeatherConfig.Preview preview = c.previewWeather();
-		return new WeatherOptions(c.weather(), preview != null ? preview.kind : null, c.lighting(), c.dayNightCycleMinutes(),
-			c.nightBrightness() / 100.0, c.wetSurfaces(), c.fog(), c.fogAmount() / 100.0, c.lightning(), c.reducedEffects(),
-			c.quality(), c.weatherAudio(), c.windDirection(), c.weatherTransitionSeconds(),
-			new WeatherClimate.Patterns(c.sunShowers(), c.hailstorms(), false, c.extremeWeather(), c.regionalLogic()));
+		return new WeatherOptions(c.weather(), c.lighting(), c.nightBrightness() / 100.0, c.wetSurfaces(), c.fog(),
+			c.fogAmount() / 100.0, c.lightning(), c.reducedEffects(), c.quality(), c.weatherAudio());
 	}
 
 	/** The defaults (the browser's): for tests. */
 	public static WeatherOptions defaults()
 	{
-		return new WeatherOptions(true, null, true, 90, 0.65, true, true, 1, true, false, RealWeatherConfig.Quality.MEDIUM, true,
-			RealWeatherConfig.Wind.AUTOMATIC, 25, WeatherClimate.Patterns.DEFAULTS);
-	}
-
-	/** The same options with a personal weather pick (tests). */
-	public WeatherOptions withPreview(WeatherKind kind)
-	{
-		return new WeatherOptions(weather, kind, lighting, dayNightCycleMinutes, nightBrightness, wetSurfaces, fog, fogAmount,
-			lightning, reducedEffects, quality, weatherAudio, windDirection, transitionSeconds, patterns);
+		return new WeatherOptions(true, true, 0.65, true, true, 1, true, false, RealWeatherConfig.Quality.MEDIUM, true);
 	}
 }
