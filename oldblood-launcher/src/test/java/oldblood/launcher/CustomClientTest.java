@@ -11,6 +11,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -261,6 +263,76 @@ public class CustomClientTest
 		assertNull(CustomClient.usable("https:// spaced.example/"));
 		assertEquals("http://127.0.0.1:8080/x/", CustomClient.usable("http://127.0.0.1:8080/x"));
 		assertEquals("https://files.example/", CustomClient.usable(" https://files.example "));
+	}
+
+	@Test
+	public void noAddressAndAnInstalledFileThatFailsItsCheckDoesNotBlameTheInternet() throws Exception
+	{
+		install(SWAPPED);
+		CustomClient c = client(true, null);
+		assertNull("a file is here, so the button is offered", c.unavailable());
+		String line = c.start();
+		assertEquals(CustomClient.NOT_GENUINE_HERE, line);
+		assertFalse(line, line.toLowerCase().contains("internet") || line.toLowerCase().contains("download"));
+		assertFalse("one line", line.contains("\n"));
+		assertTrue("nothing fetched, nothing started", fetched.isEmpty() && started.isEmpty());
+		assertArrayEquals("left as it was", SWAPPED, installed());
+	}
+
+	@Test
+	public void aDownloadThatTakesTooLongIsGivenUpAndNeverStartsAnythingLater() throws Exception
+	{
+		CountDownLatch release = new CountDownLatch(1);
+		CountDownLatch finished = new CountDownLatch(1);
+		CustomClient slow = new CustomClient(true, dir, godotHome, ADDRESS,
+			(url, most) ->
+			{
+				try
+				{
+					release.await();
+				}
+				catch (InterruptedException stopped)
+				{
+					// given up on: carry on as a download that would not stop
+				}
+				finished.countDown();
+				return GOOD;
+			},
+			exe ->
+			{
+				started.add(Files.readAllBytes(exe.toPath()));
+				return true;
+			},
+			CustomClient.sha256(GOOD), ours.getPublic(), 300);
+		long before = System.nanoTime();
+		assertEquals(CustomClient.TOO_SLOW, slow.start());
+		long took = (System.nanoTime() - before) / 1_000_000;
+		assertTrue("gave up after about the longest wait, not " + took + " ms", took >= 250 && took < 10_000);
+
+		release.countDown(); // the download ends after all, with a good file
+		assertTrue(finished.await(10, TimeUnit.SECONDS));
+		Thread.sleep(200);
+		assertTrue("nothing is started behind the player's back", started.isEmpty());
+		assertNull("and nothing was saved", installed());
+		assertEquals("the real longest wait is about a minute", 60_000, CustomClient.MOST_WAIT_MILLIS);
+		assertFalse(CustomClient.TOO_SLOW.contains("\n"));
+	}
+
+	@Test
+	public void theProgramsOutputGoesToAFileNotToPipes() throws Exception
+	{
+		// stands in for OldBlood.exe: java with no arguments prints its usage and closes, no window
+		File java = new File(System.getProperty("java.home"), "bin/java" + (System.getProperty("os.name").toLowerCase().startsWith("windows") ? ".exe" : ""));
+		File log = new File(folder.newFolder(), "custom-start.log");
+		ProcessBuilder b = CustomClient.process(java, log);
+		assertEquals(java.getAbsoluteFile().getParentFile(), b.directory());
+		assertTrue(b.redirectErrorStream());
+		assertEquals(ProcessBuilder.Redirect.Type.WRITE, b.redirectOutput().type());
+		assertEquals(log, b.redirectOutput().file());
+
+		Process p = b.start();
+		assertTrue(p.waitFor(60, TimeUnit.SECONDS));
+		assertTrue("what it printed is in the file", log.length() > 0);
 	}
 
 	@Test

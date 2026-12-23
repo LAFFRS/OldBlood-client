@@ -43,6 +43,8 @@ dependencies {
 tasks.test {
     // no window is ever opened: the choosing box is painted into a picture (build/chooser/*.png)
     systemProperty("java.awt.headless", "true")
+    // the launcher's folder in tests: never the player's real .oldblood
+    systemProperty("oldblood.home", layout.buildDirectory.dir("test-home").get().asFile.path)
     systemProperty("oldblood.chooser.pictures", layout.buildDirectory.dir("chooser").get().asFile.path)
 }
 

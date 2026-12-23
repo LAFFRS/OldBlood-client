@@ -36,6 +36,9 @@ import java.security.PublicKey;
 import java.security.Signature;
 import java.security.spec.RSAPublicKeySpec;
 import java.util.Base64;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /**
  * The Custom client (OldBlood's optional Godot client, 64-bit Windows only, an alpha). It has a small
@@ -69,11 +72,16 @@ final class CustomClient implements ClientChoice.Custom
 	static final String NOT_YET = "Not available yet";
 	static final String NO_DOWNLOAD = "The Custom Client could not be downloaded. Check your internet connection, or play the Standard Client.";
 	static final String NOT_GENUINE = "The Custom Client download did not pass its safety check, so it was not started. Play the Standard Client for now.";
+	/** No address to fetch from, and the copy on this PC is not one that can be vouched for. */
+	static final String NOT_GENUINE_HERE = "The Custom Client on this PC did not pass its safety check, so it was not started. Play the Standard Client for now.";
+	static final String TOO_SLOW = "The Custom Client download took too long and was stopped. Try again later, or play the Standard Client.";
 	static final String NO_START = "The Custom Client could not be started on this PC. Play the Standard Client for now.";
 
 	/** OldBlood.exe is about 36 KB and the signed list under 1 MB; anything far bigger is not ours. */
 	private static final int MOST_EXE = 4 << 20;
 	private static final int MOST_LIST = 16 << 20;
+	/** The longest the whole fetch (OldBlood.exe and, when needed, the signed list) may take. */
+	static final long MOST_WAIT_MILLIS = 60_000;
 
 	interface Net
 	{
@@ -95,6 +103,7 @@ final class CustomClient implements ClientChoice.Custom
 	private final Starter starter;
 	private final String pinned;
 	private final PublicKey key;
+	private final long mostWaitMillis;
 
 	/**
 	 * @param windows64 whether this PC is 64-bit Windows ({@link #isWindows64})
@@ -110,6 +119,13 @@ final class CustomClient implements ClientChoice.Custom
 	/** For tests: with another pinned SHA-256 and signing key. */
 	CustomClient(boolean windows64, File dir, File godotHome, String address, Net net, Starter starter, String pinned, PublicKey key)
 	{
+		this(windows64, dir, godotHome, address, net, starter, pinned, key, MOST_WAIT_MILLIS);
+	}
+
+	/** For tests: with a shorter longest wait for the fetch. */
+	CustomClient(boolean windows64, File dir, File godotHome, String address, Net net, Starter starter, String pinned, PublicKey key, long mostWaitMillis)
+	{
+		this.mostWaitMillis = mostWaitMillis;
 		this.windows64 = windows64;
 		this.exe = new File(dir, EXE_NAME);
 		this.godotHome = godotHome;
@@ -178,22 +194,15 @@ final class CustomClient implements ClientChoice.Custom
 			// not here yet, or a file we can't vouch for: fetch a fresh one
 			if (address == null)
 			{
-				return NO_DOWNLOAD;
+				// only reached with a file here (see unavailable): nothing was downloaded, so don't blame the internet
+				return NOT_GENUINE_HERE;
 			}
-			byte[] data;
-			try
+			Object fetched = fetch();
+			if (fetched instanceof String)
 			{
-				data = net.get(address + EXE_NAME, MOST_EXE);
+				return (String) fetched;
 			}
-			catch (IOException offline)
-			{
-				return NO_DOWNLOAD;
-			}
-			String sha = sha256(data);
-			if (!sha.equals(pinned) && !sha.equals(listedOnline()))
-			{
-				return NOT_GENUINE;
-			}
+			byte[] data = (byte[]) fetched;
 			File dir = exe.getAbsoluteFile().getParentFile();
 			dir.mkdirs();
 			File part = new File(dir, EXE_NAME + ".part");
@@ -213,6 +222,63 @@ final class CustomClient implements ClientChoice.Custom
 		{
 			return NO_START;
 		}
+	}
+
+	/**
+	 * Downloads OldBlood.exe and checks it, giving up after the longest wait. The download runs on a
+	 * thread of its own that only ever hands bytes back: saving and starting stay with the caller, so
+	 * a download that is given up on can never start anything later. Closing the launcher ends it too.
+	 *
+	 * @return the checked file's bytes, or one plain line (a String) saying why not
+	 */
+	private Object fetch()
+	{
+		FutureTask<Object> task = new FutureTask<>(() ->
+		{
+			byte[] data;
+			try
+			{
+				data = net.get(address + EXE_NAME, MOST_EXE);
+			}
+			catch (IOException offline)
+			{
+				return NO_DOWNLOAD;
+			}
+			String sha = sha256(data);
+			return sha.equals(pinned) || sha.equals(listedOnline()) ? data : NOT_GENUINE;
+		});
+		Thread thread = new Thread(task, "OldBlood custom client download");
+		thread.setDaemon(true);
+		thread.start();
+		try
+		{
+			return task.get(mostWaitMillis, TimeUnit.MILLISECONDS);
+		}
+		catch (TimeoutException slow)
+		{
+			task.cancel(true);
+			return TOO_SLOW;
+		}
+		catch (InterruptedException e)
+		{
+			task.cancel(true);
+			Thread.currentThread().interrupt();
+			return NO_DOWNLOAD;
+		}
+		catch (Exception e)
+		{
+			return NO_DOWNLOAD;
+		}
+	}
+
+	/**
+	 * How OldBlood.exe is started: in its own folder, with what it prints going into a file (as the
+	 * Standard client's start does), never into pipes of this launcher, which closes right after.
+	 */
+	static ProcessBuilder process(File exe, File log)
+	{
+		return new ProcessBuilder(exe.getAbsolutePath()).directory(exe.getAbsoluteFile().getParentFile())
+			.redirectErrorStream(true).redirectOutput(log);
 	}
 
 	/** Whether the OldBlood.exe already on this PC is one of ours, judged without the network. */

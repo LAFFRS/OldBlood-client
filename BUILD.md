@@ -62,10 +62,24 @@ bash oldblood/publish.sh            # copies everything into server/data/client-
 After its own update check, and before it downloads the client, the launcher asks in its window which client
 to start: **Standard Client** (this one) or **Custom Client (Alpha Release)**, OldBlood's optional 3D client
 for 64-bit Windows. "Remember my choice" keeps the answer in `.oldblood/launcher.properties` (`client=standard`
-or `client=custom`); the box is then skipped. "Change client" in the launcher's window (shown while a
-remembered choice is followed; a remembered Custom client waits two seconds for it) or starting with
-`--choose` brings the box back. Closing the box means Standard. On anything but 64-bit Windows the Custom
-button is greyed ("Windows only").
+or `client=custom`); the box is then skipped. "Change client" in the launcher's window or starting with
+`--choose` brings the box back. On anything but 64-bit Windows the Custom button is greyed ("Windows only").
+
+- "Change client" is there for as long as a remembered choice is being followed: the checks, the Standard
+  client's download and the wait until the game's window appears (a remembered Custom client waits two
+  seconds for it). A press forgets the remembered choice. Before the Standard client's program has been
+  started, the box comes up at once (a running download is stopped; what was already downloaded is kept).
+  After that it says "You will be asked next time" (`ChangeClient`).
+- `--standard` answers "Standard Client" for one start: no box, nothing remembered or forgotten. For scripts
+  and tests. `--choose` and `--standard` are never given to the client, and never to another launcher as
+  arguments: when a launcher hands over to the server's launcher (which may be an older one, after a
+  rollback) they travel as `-Doldblood.choose=true` / `-Doldblood.standard=true`, which an older launcher and
+  the client ignore (`LauncherArgs`).
+- Closing the box with the X starts the Standard client. That is one line:
+  `ClientChoice.CLOSING_THE_BOX_STARTS_STANDARD` (false = close the launcher instead). While the Custom
+  client is being fetched, closing the window stops the fetch and closes the launcher.
+- The whole choosing step runs inside `ClientChoice.safely`: whatever it throws is logged in
+  `.oldblood/launcher.log` and the Standard client starts as if the box did not exist.
 
 - `ClientChoice`: the deciding and the settings file, no windows. `ChooserPanel`: the box. `CustomClient`:
   getting the Custom client's own small launcher, `OldBlood.exe`, into `.oldblood/custom` and starting it; from
@@ -76,12 +90,14 @@ button is greyed ("Windows only").
   replaced itself with a newer one, or a newer one is put up before this launcher is rebuilt. When the Custom
   client's `OldBlood.exe` is rebuilt, update the pinned SHA-256 anyway; when its release key changes, the key
   here must change with it or no download passes.
-- Anything going wrong (no internet, a file that fails the check, a start that fails) is one line in the box,
-  and the player can pick the Standard client.
+- Anything going wrong (no internet, a file that fails the check, a start that fails, a fetch that takes
+  longer than `CustomClient.MOST_WAIT_MILLIS`, one minute) is one line in the box, and the player can pick
+  the Standard client. What `OldBlood.exe` prints when started goes to `.oldblood/custom-start.log`.
 - Where `OldBlood.exe` is downloaded from is **not in this repo** (it is public): see `oldblood.customUrl` in
   `oldblood.properties`.
-- Tests: `gradle --offline :launcher:test`. They never open a window; the box is painted into
-  `oldblood-launcher/build/chooser/*.png` to look at.
+- Tests: `gradle --offline :launcher:test`. They never open a window; the box and the progress view with
+  "Change client" are painted into `oldblood-launcher/build/chooser/*.png` to look at. In tests the
+  launcher's folder is `build/test-home`, never the real `.oldblood`.
 
 ## OldBlood HD files
 

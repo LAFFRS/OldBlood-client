@@ -175,6 +175,49 @@ public class ClientChoiceTest
 	}
 
 	@Test
+	public void nothingThrownInTheChoosingStepStopsTheStandardClient()
+	{
+		List<Throwable> told = new ArrayList<>();
+		assertTrue("a step that works is believed", ClientChoice.safely(() -> true, told::add));
+		assertFalse(ClientChoice.safely(() -> false, told::add));
+		assertTrue(told.isEmpty());
+
+		assertFalse(ClientChoice.safely(() ->
+		{
+			throw new IllegalStateException("a fault in the box");
+		}, told::add));
+		assertFalse("an Error too", ClientChoice.safely(() ->
+		{
+			throw new NoClassDefFoundError("oldblood/launcher/ChooserPanel");
+		}, told::add));
+		assertFalse(ClientChoice.safely(() ->
+		{
+			throw new StackOverflowError();
+		}, told::add));
+		assertEquals(3, told.size());
+
+		assertFalse("even when the telling fails", ClientChoice.safely(() ->
+		{
+			throw new OutOfMemoryError("pretend");
+		}, t ->
+		{
+			throw new IllegalStateException("the log is broken too");
+		}));
+	}
+
+	@Test
+	public void closingTheBoxStartsTheStandardClient()
+	{
+		// what the owner was told; ClientChoice.CLOSING_THE_BOX_STARTS_STANDARD is the one line to change
+		assertTrue(ClientChoice.CLOSING_THE_BOX_STARTS_STANDARD);
+		ClientChoice.remember(settings, ClientChoice.CUSTOM);
+		box.answers.add(ClientChoice.Answer.CLOSED);
+		assertFalse(ClientChoice.decide(settings, true, custom, box));
+		assertEquals(0, custom.starts);
+		assertEquals("what is remembered stays", ClientChoice.CUSTOM, ClientChoice.remembered(settings));
+	}
+
+	@Test
 	public void aBrokenSettingsFileMeansBeingAsked() throws Exception
 	{
 		Files.write(settings.toPath(), "client=something else\n\\u00zz".getBytes(StandardCharsets.ISO_8859_1));

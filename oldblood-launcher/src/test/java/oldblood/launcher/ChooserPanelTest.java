@@ -65,12 +65,15 @@ public class ChooserPanelTest
 	public void aFailureIsOneLineAndStandardStaysOnOffer() throws Exception
 	{
 		ChooserPanel panel = new ChooserPanel(answers::add);
+		assertFalse(panel.busy());
 		panel.working("Getting the Custom Client ready...");
+		assertTrue("closing the window now stops the fetch and quits", panel.busy());
 		assertFalse(panel.standard.isEnabled());
 		assertFalse(panel.custom.isEnabled());
 		save(panel, "chooser-working");
 
 		panel.offer(CustomClient.NO_DOWNLOAD, null, true);
+		assertFalse("closing the window now answers the box", panel.busy());
 		assertTrue(panel.standard.isEnabled());
 		assertTrue(panel.remember.isSelected());
 		assertTrue(panel.message.isVisible());

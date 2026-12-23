@@ -43,6 +43,11 @@ final class ClientChoice
 	static final String STANDARD = "standard";
 	static final String CUSTOM = "custom";
 	private static final String KEY = "client";
+	/**
+	 * What closing the box with the X does: true starts the Standard client (what the owner was told),
+	 * false closes the launcher without starting anything. The one line to change.
+	 */
+	static final boolean CLOSING_THE_BOX_STARTS_STANDARD = true;
 
 	/** The box the player answers in. */
 	interface Box
@@ -87,6 +92,37 @@ final class ClientChoice
 
 	private ClientChoice()
 	{
+	}
+
+	/** The whole choosing step, as the launcher hands it in. */
+	interface Step
+	{
+		/** True when the Custom client was started. */
+		boolean run() throws Throwable;
+	}
+
+	/**
+	 * Runs the choosing step so that nothing in it can ever stop the Standard client: whatever it
+	 * throws (an Error too) is given to failed, and the answer is then "go on with the Standard client".
+	 */
+	static boolean safely(Step step, java.util.function.Consumer<Throwable> failed)
+	{
+		try
+		{
+			return step.run();
+		}
+		catch (Throwable t)
+		{
+			try
+			{
+				failed.accept(t);
+			}
+			catch (Throwable ignored)
+			{
+				// telling about it must not stop the Standard client either
+			}
+			return false;
+		}
 	}
 
 	/**

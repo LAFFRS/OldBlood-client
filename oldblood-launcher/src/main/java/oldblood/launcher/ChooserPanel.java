@@ -72,6 +72,7 @@ final class ChooserPanel extends JPanel
 	final JLabel customLine = new JLabel();
 	final JLabel message = new JLabel();
 	private String noCustom;
+	private volatile boolean busy;
 
 	/** @param answered told once per click of a button: which client, and whether to remember it */
 	ChooserPanel(Consumer<ClientChoice.Answer> answered)
@@ -125,6 +126,7 @@ final class ChooserPanel extends JPanel
 	void offer(String problem, String noCustom, boolean ticked)
 	{
 		this.noCustom = noCustom;
+		busy = false;
 		standard.setEnabled(true);
 		custom.setEnabled(noCustom == null);
 		remember.setEnabled(true);
@@ -136,10 +138,20 @@ final class ChooserPanel extends JPanel
 	/** While the Custom client is fetched or started: nothing can be pressed, and the line says what is going on. */
 	void working(String text)
 	{
+		busy = true;
 		standard.setEnabled(false);
 		custom.setEnabled(false);
 		remember.setEnabled(false);
 		say(text, TEXT);
+	}
+
+	/**
+	 * True while the Custom client is being fetched or started (between working and the next offer).
+	 * Closing the window then stops that and closes the launcher; otherwise closing answers the box.
+	 */
+	boolean busy()
+	{
+		return busy;
 	}
 
 	private void say(String text, Color colour)
@@ -180,12 +192,18 @@ final class ChooserPanel extends JPanel
 	/** The box as a picture, without a window or a screen (for looking at it in tests). */
 	BufferedImage picture()
 	{
-		forget(this); // without a window nothing tells the layouts that a line of text changed
-		setSize(getPreferredSize());
-		layOut(this);
-		BufferedImage image = new BufferedImage(getWidth(), getHeight(), BufferedImage.TYPE_INT_RGB);
+		return picture(this);
+	}
+
+	/** Any of the launcher's panels as a picture, without a window or a screen. */
+	static BufferedImage picture(JPanel panel)
+	{
+		forget(panel); // without a window nothing tells the layouts that a line of text changed
+		panel.setSize(panel.getPreferredSize());
+		layOut(panel);
+		BufferedImage image = new BufferedImage(panel.getWidth(), panel.getHeight(), BufferedImage.TYPE_INT_RGB);
 		Graphics2D g = image.createGraphics();
-		printAll(g);
+		panel.printAll(g);
 		g.dispose();
 		return image;
 	}
