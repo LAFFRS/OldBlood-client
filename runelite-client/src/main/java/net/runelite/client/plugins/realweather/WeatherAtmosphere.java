@@ -54,7 +54,6 @@ public final class WeatherAtmosphere
 	private double gust = 0.25;
 	private double lastX = Double.NaN;
 	private double lastY = Double.NaN;
-	private WeatherKind lastPreview;
 
 	/**
 	 * @param x the player's world tile x (in an instance, the tile it was copied from)
@@ -77,24 +76,14 @@ public final class WeatherAtmosphere
 		lastY = y;
 
 		WeatherClimate.Climate climate = WeatherClimate.climateAt((int) Math.floor(x), (int) Math.floor(y));
-		WeatherClimate.Patterns patterns = options.patterns;
+		WeatherClimate.Patterns patterns = WeatherOptions.PATTERNS;
 		boolean regional = patterns.regionalLogic;
 		boolean weatherEnabled = options.weather && surface;
-		WeatherKind preview = options.preview;
-		if (preview != null && !(WeatherClimate.presetEnabled(preview, patterns)
-			&& (!regional || WeatherClimate.regionAllows(climate, preview))))
-		{
-			preview = null;
-		}
-		boolean automatic = preview == null;
+		// always the server's weather, as it shows on this ground: no player picks it
 		WeatherKind world = server != null ? WeatherClimate.forServer(server.kind, climate, patterns, server.forced) : WeatherKind.CLEAR;
-		WeatherKind kind = weatherEnabled ? (automatic ? world : preview) : WeatherKind.CLEAR;
-		boolean previewChanged = preview != lastPreview;
-		lastPreview = preview;
+		WeatherKind kind = weatherEnabled ? world : WeatherKind.CLEAR;
 
-		double transition = automatic ? options.transitionSeconds : 0.95;
-		double transitionDt = previewChanged && !automatic ? Math.max(0.32, dt) : dt;
-		double blend = teleported || first ? 1 : 1 - Math.exp(-transitionDt / transition);
+		double blend = teleported || first ? 1 : 1 - Math.exp(-dt / WeatherOptions.TRANSITION_SECONDS);
 		rain = mix(rain, kind.rain, blend);
 		snow = !regional || WeatherClimate.regionAllows(climate, WeatherKind.SNOW) ? mix(snow, kind.snow, blend) : 0;
 		hail = patterns.hailstorms && (!regional || WeatherClimate.regionAllows(climate, WeatherKind.HAIL))
@@ -108,7 +97,7 @@ public final class WeatherAtmosphere
 			windSpeed = kind.wind;
 			gust = 0.25;
 		}
-		updateWind(kind, elapsed, dt, options.windDirection, server, x, y);
+		updateWind(kind, elapsed, dt, server, x, y);
 
 		boolean storm = kind.hasLightning();
 		double strike = kind == WeatherKind.THUNDERSNOW ? snow : rain;
@@ -119,7 +108,7 @@ public final class WeatherAtmosphere
 			flash = 0;
 		}
 
-		double hour = WeatherClock.worldHour(wallTime, options.dayNightCycleMinutes);
+		double hour = WeatherClock.worldHour(wallTime, WeatherOptions.DAY_NIGHT_CYCLE_MINUTES);
 		double sunHeight = Math.sin((hour - 6) / 24 * Math.PI * 2);
 		double daylight = smoothstep(-0.28, 0.45, sunHeight);
 		double night = 1 - daylight;
@@ -147,7 +136,7 @@ public final class WeatherAtmosphere
 
 		WeatherKind next = null;
 		double minutes = 0;
-		if (weatherEnabled && automatic && server != null)
+		if (weatherEnabled && server != null)
 		{
 			WeatherKind upcoming = WeatherClimate.forServer(server.next, climate, patterns, false);
 			if (upcoming != kind)
@@ -160,22 +149,16 @@ public final class WeatherAtmosphere
 			(float) shadeR, (float) shadeG, (float) shadeB, flash,
 			(float) (0.66 * fogLight * tintR), (float) (0.69 * fogLight * tintG), (float) (0.73 * fogLight * tintB),
 			Math.min(1, fogReach * 2), Math.cos(windAngle), Math.sin(windAngle), windSpeed, hour, next, minutes,
-			automatic && server != null);
+			server != null);
 	}
 
-	private void updateWind(WeatherKind target, double elapsed, double dt, RealWeatherConfig.Wind setting, ServerWeather server,
-		double x, double y)
+	private void updateWind(WeatherKind target, double elapsed, double dt, ServerWeather server, double x, double y)
 	{
 		windTime += elapsed;
 		double phase = seeded((int) Math.floor(x / 512), (int) Math.floor(y / 512), 0x4f31) * Math.PI * 2;
 		double heading;
 		double response;
-		if (setting != RealWeatherConfig.Wind.AUTOMATIC)
-		{
-			heading = (setting.ordinal() - 1) * Math.PI / 4;
-			response = 0.75;
-		}
-		else if (server != null)
+		if (server != null)
 		{
 			heading = server.windAngle();
 			response = 8;
