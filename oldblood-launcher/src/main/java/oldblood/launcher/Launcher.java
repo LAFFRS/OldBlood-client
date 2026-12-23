@@ -26,6 +26,11 @@ package oldblood.launcher;
 
 import java.awt.BorderLayout;
 import java.awt.Color;
+import java.awt.Cursor;
+import java.awt.FlowLayout;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
+import java.awt.event.WindowListener;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
@@ -44,10 +49,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import javax.imageio.ImageIO;
 import javax.swing.BorderFactory;
 import javax.swing.ImageIcon;
+import javax.swing.JButton;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
@@ -67,6 +74,12 @@ import javax.swing.SwingUtilities;
  * .oldblood/launcher and started with --oldblood-replace; this one closes, and the new one
  * copies itself over the old OldBlood.jar (Windows keeps a running jar locked, so it waits for this
  * one to close first), then carries on as usual. Any failure here just keeps the current launcher.
+ *
+ * Before the client is downloaded it asks which client to start, in a box in its own window:
+ * the Standard Client (this one, everything below) or the Custom Client (Alpha Release), OldBlood's
+ * optional 3D client for 64-bit Windows, see {@link CustomClient}. "Remember my choice" keeps the
+ * answer in .oldblood/launcher.properties; "Change client" in the window, or starting with --choose,
+ * brings the box back. Closing the box, or anything going wrong with the Custom client, means Standard.
  */
 public final class Launcher
 {
@@ -76,6 +89,8 @@ public final class Launcher
 	/** Launcher-only arguments a launcher gives the new launcher it starts after updating itself. */
 	private static final String REPLACE_ARG = "--oldblood-replace=";
 	private static final String WAIT_ARG = "--oldblood-wait=";
+	/** Asks which client to start even when a choice is remembered. Not passed on to the client. */
+	private static final String CHOOSE_ARG = "--choose";
 
 	/** -Doldblood.home=folder keeps everything (the client's .oldblood too) in that folder: a portable install or a test. */
 	private static final String HOME = System.getProperty("oldblood.home", System.getProperty("user.home"));
@@ -90,10 +105,18 @@ public final class Launcher
 	/** New launchers, downloaded and checked, before they take OldBlood.jar's place. */
 	private static final File LAUNCHERS = new File(DIR, "launcher");
 	private static final File LOG = new File(DIR, "launcher.log");
+	/** The launcher's own settings: the remembered client (ClientChoice). */
+	private static final File SETTINGS = new File(DIR, "launcher.properties");
+	/** Where the Custom client's OldBlood.exe is kept. */
+	private static final File CUSTOM = new File(DIR, "custom");
 
 	private static JFrame frame;
 	private static JLabel label;
 	private static JProgressBar bar;
+	private static JPanel progress;
+	/** "Change client" in the window, shown while a remembered choice is being followed. */
+	private static JButton change;
+	private static volatile boolean changeAsked;
 
 	private Launcher()
 	{
@@ -117,6 +140,7 @@ public final class Launcher
 	{
 		String replace = null;
 		long waitFor = -1;
+		boolean choose = false;
 		List<String> passOn = new ArrayList<>();
 		for (String arg : allArgs)
 		{
@@ -127,6 +151,10 @@ public final class Launcher
 			else if (arg.startsWith(WAIT_ARG))
 			{
 				waitFor = Long.parseLong(arg.substring(WAIT_ARG.length()));
+			}
+			else if (arg.equals(CHOOSE_ARG))
+			{
+				choose = true;
 			}
 			else
 			{
@@ -186,7 +214,13 @@ public final class Launcher
 
 		if (online && replace == null)
 		{
-			selfUpdate(boot, base, args); // returns only when this launcher is the one to carry on
+			selfUpdate(boot, base, args, choose); // returns only when this launcher is the one to carry on
+		}
+
+		// Standard or Custom client? Asked by the newest launcher, so after the update above.
+		if (chooseClient(choose, customAddress(bundled, boot)))
+		{
+			System.exit(0); // the Custom client is running
 		}
 
 		List<Map<String, Object>> artifacts = new ArrayList<>();
@@ -272,7 +306,7 @@ public final class Launcher
 	 * --oldblood-replace=this jar, and close. Returns when this launcher should carry on: it is up to
 	 * date, it isn't running from a jar, or anything went wrong (logged in launcher.log).
 	 */
-	private static void selfUpdate(Map<String, Object> boot, String base, String[] args)
+	private static void selfUpdate(Map<String, Object> boot, String base, String[] args, boolean choose)
 	{
 		try
 		{
@@ -326,6 +360,10 @@ public final class Launcher
 			{
 				command.add(arg);
 			}
+			if (choose || changeAsked)
+			{
+				command.add(CHOOSE_ARG);
+			}
 			new ProcessBuilder(command).directory(DIR).redirectErrorStream(true)
 				.redirectOutput(ProcessBuilder.Redirect.appendTo(LOG)).start();
 			log("launcher " + VERSION + " (" + self + ") is out of date: started the new one, " + staged.getName());
@@ -335,6 +373,199 @@ public final class Launcher
 		catch (Exception e)
 		{
 			log("launcher update skipped: " + e);
+		}
+	}
+
+	/**
+	 * Where the Custom client's OldBlood.exe is downloaded from: -Doldblood.customUrl, else the bundled
+	 * oldblood.properties, else the server's bootstrap.json ("custom": {"url": ...}). Null when none is
+	 * set: the Custom client is then only offered where it is installed already.
+	 */
+	private static String customAddress(Properties bundled, Map<String, Object> boot)
+	{
+		String address = setting("oldblood.customUrl", bundled, "");
+		if (address.isEmpty() && boot.get("custom") instanceof Map)
+		{
+			Object url = ((Map<?, ?>) boot.get("custom")).get("url");
+			address = url == null ? "" : url.toString();
+		}
+		return address.isEmpty() ? null : address;
+	}
+
+	/**
+	 * Asks which client to start, or follows the remembered choice, and starts the Custom client when
+	 * that is it. Returns true when the Custom client is running, false to go on with the Standard one.
+	 */
+	private static boolean chooseClient(boolean choose, String address) throws Exception
+	{
+		String godot = System.getenv("OLDBLOOD_HOME");
+		if (godot == null && System.getenv("LOCALAPPDATA") != null)
+		{
+			godot = new File(System.getenv("LOCALAPPDATA"), "OldBloodGodot").getPath();
+		}
+		String envArch = System.getenv("PROCESSOR_ARCHITEW6432") != null ? System.getenv("PROCESSOR_ARCHITEW6432") : System.getenv("PROCESSOR_ARCHITECTURE");
+		CustomClient custom = new CustomClient(
+			CustomClient.isWindows64(System.getProperty("os.name"), System.getProperty("os.arch"), envArch),
+			CUSTOM, godot == null ? null : new File(godot), address, Launcher::fetchQuietly, Launcher::startCustom);
+
+		String remembered = ClientChoice.remembered(SETTINGS);
+		if (!choose && !changeAsked && ClientChoice.CUSTOM.equals(remembered) && custom.unavailable() == null)
+		{
+			// the Custom client starts at once: leave a moment to press "Change client"
+			status("Starting the Custom Client...");
+			for (int i = 0; i < 20 && !changeAsked; i++)
+			{
+				Thread.sleep(100);
+			}
+		}
+		Window box = new Window();
+		boolean started = ClientChoice.decide(SETTINGS, choose || changeAsked, custom, box);
+		box.done();
+		if (started)
+		{
+			log("started the Custom client: " + custom.exe());
+		}
+		return started;
+	}
+
+	/** Like fetchTo, without the progress bar, with a size limit, and with errors that don't name the address. */
+	private static byte[] fetchQuietly(String url, int most) throws IOException
+	{
+		HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+		c.setConnectTimeout(10000);
+		c.setReadTimeout(30000);
+		c.setRequestProperty("User-Agent", "OldBlood-launcher/" + VERSION);
+		c.setUseCaches(false);
+		int code;
+		try
+		{
+			code = c.getResponseCode();
+		}
+		catch (IOException e)
+		{
+			throw new IOException("no answer (" + e.getClass().getSimpleName() + ")");
+		}
+		if (code != 200)
+		{
+			throw new IOException("the server answered " + code);
+		}
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		try (InputStream in = c.getInputStream())
+		{
+			byte[] buf = new byte[65536];
+			int n;
+			while ((n = in.read(buf)) > 0)
+			{
+				out.write(buf, 0, n);
+				if (out.size() > most)
+				{
+					throw new IOException("the file is too big");
+				}
+			}
+		}
+		return out.toByteArray();
+	}
+
+	/** Starts the Custom client's OldBlood.exe. False when it closed straight away with an error. */
+	private static boolean startCustom(File exe) throws IOException
+	{
+		Process p = new ProcessBuilder(exe.getAbsolutePath()).directory(exe.getAbsoluteFile().getParentFile()).start();
+		try
+		{
+			if (p.waitFor(2, TimeUnit.SECONDS) && p.exitValue() != 0)
+			{
+				log("the Custom client's OldBlood.exe closed at once with code " + p.exitValue());
+				return false;
+			}
+		}
+		catch (InterruptedException e)
+		{
+			Thread.currentThread().interrupt();
+		}
+		return true;
+	}
+
+	/** The choosing box, shown in the launcher's window in place of the progress bar. */
+	private static final class Window implements ClientChoice.Box
+	{
+		private final LinkedBlockingQueue<ClientChoice.Answer> answers = new LinkedBlockingQueue<>();
+		private ChooserPanel panel;
+		private WindowListener closing;
+
+		@Override
+		public ClientChoice.Answer ask(String problem, String noCustom, boolean ticked)
+		{
+			try
+			{
+				answers.clear();
+				SwingUtilities.invokeAndWait(() ->
+				{
+					if (panel == null)
+					{
+						panel = new ChooserPanel(answers::offer);
+						closing = new WindowAdapter()
+						{
+							@Override
+							public void windowClosing(WindowEvent e)
+							{
+								answers.offer(ClientChoice.Answer.CLOSED); // closing the box = the Standard client
+							}
+						};
+						frame.setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
+						frame.addWindowListener(closing);
+						frame.setContentPane(panel);
+					}
+					panel.offer(problem, noCustom, ticked);
+					fit();
+					panel.standard.requestFocusInWindow();
+					frame.toFront();
+				});
+				return answers.take();
+			}
+			catch (Exception e)
+			{
+				log("the choosing box could not be shown: " + e);
+				return ClientChoice.Answer.CLOSED;
+			}
+		}
+
+		@Override
+		public void working(String text)
+		{
+			SwingUtilities.invokeLater(() ->
+			{
+				if (panel != null)
+				{
+					panel.working(text);
+					fit();
+				}
+				else
+				{
+					label.setText(text);
+				}
+			});
+		}
+
+		/** Back to the progress bar, for the Standard client's download and start. */
+		void done()
+		{
+			SwingUtilities.invokeLater(() ->
+			{
+				change.setVisible(false);
+				if (panel != null)
+				{
+					frame.removeWindowListener(closing);
+					frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+					frame.setContentPane(progress);
+					fit();
+				}
+			});
+		}
+
+		private static void fit()
+		{
+			frame.pack();
+			frame.setLocationRelativeTo(null);
 		}
 	}
 
@@ -676,6 +907,7 @@ public final class Launcher
 		bar = new JProgressBar(0, 1000);
 		bar.setIndeterminate(true);
 		JPanel panel = new JPanel(new BorderLayout(0, 8));
+		progress = panel;
 		panel.setBorder(BorderFactory.createEmptyBorder(12, 14, 14, 14));
 		panel.setBackground(new Color(16, 12, 11));
 		label.setForeground(new Color(214, 190, 150));
@@ -690,7 +922,31 @@ public final class Launcher
 			// run without pictures
 		}
 		panel.add(label, BorderLayout.CENTER);
-		panel.add(bar, BorderLayout.SOUTH);
+		// With a remembered client the box is skipped; this small entry brings it back.
+		change = new JButton("Change client");
+		change.setContentAreaFilled(false);
+		change.setBorderPainted(false);
+		change.setFocusPainted(false);
+		change.setMargin(new java.awt.Insets(0, 0, 0, 0));
+		change.setForeground(new Color(170, 150, 122));
+		change.setFont(change.getFont().deriveFont(11f));
+		change.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+		change.setToolTipText("Choose between the Standard Client and the Custom Client again");
+		change.setVisible(ClientChoice.remembered(SETTINGS) != null);
+		change.addActionListener(e ->
+		{
+			changeAsked = true;
+			change.setEnabled(false);
+			change.setText("You will be asked in a moment");
+		});
+		JPanel foot = new JPanel(new BorderLayout(0, 4));
+		foot.setOpaque(false);
+		foot.add(bar, BorderLayout.CENTER);
+		JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+		right.setOpaque(false);
+		right.add(change);
+		foot.add(right, BorderLayout.SOUTH);
+		panel.add(foot, BorderLayout.SOUTH);
 		frame.setContentPane(panel);
 		frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
 		frame.setResizable(false);

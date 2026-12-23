@@ -57,6 +57,32 @@ bash oldblood/publish.sh            # copies everything into server/data/client-
   the client with the bundled Java. Built with jlink and jpackage, no WiX, so it is a zip rather than an installer.
   `publish.sh` copies it into client-files when the build made one; the VPS builds it after every client build.
 
+## Standard Client or Custom Client (the launcher's box)
+
+After its own update check, and before it downloads the client, the launcher asks in its window which client
+to start: **Standard Client** (this one) or **Custom Client (Alpha Release)**, OldBlood's optional 3D client
+for 64-bit Windows. "Remember my choice" keeps the answer in `.oldblood/launcher.properties` (`client=standard`
+or `client=custom`); the box is then skipped. "Change client" in the launcher's window (shown while a
+remembered choice is followed; a remembered Custom client waits two seconds for it) or starting with
+`--choose` brings the box back. Closing the box means Standard. On anything but 64-bit Windows the Custom
+button is greyed ("Windows only").
+
+- `ClientChoice`: the deciding and the settings file, no windows. `ChooserPanel`: the box. `CustomClient`:
+  getting the Custom client's own small launcher, `OldBlood.exe`, into `.oldblood/custom` and starting it; from
+  there that program fetches and updates the game itself (in `%LOCALAPPDATA%\OldBloodGodot`).
+- A file is only started after a check: its SHA-256 is the one pinned in `CustomClient.LAUNCHER_SHA256`, or the
+  one named in the Custom client's file list (`list.txt` + `list.sig`), which must be signed with the release key
+  whose public half is `CustomClient.KEY_MODULUS`. The second way keeps things working when `OldBlood.exe` has
+  replaced itself with a newer one, or a newer one is put up before this launcher is rebuilt. When the Custom
+  client's `OldBlood.exe` is rebuilt, update the pinned SHA-256 anyway; when its release key changes, the key
+  here must change with it or no download passes.
+- Anything going wrong (no internet, a file that fails the check, a start that fails) is one line in the box,
+  and the player can pick the Standard client.
+- Where `OldBlood.exe` is downloaded from is **not in this repo** (it is public): see `oldblood.customUrl` in
+  `oldblood.properties`.
+- Tests: `gradle --offline :launcher:test`. They never open a window; the box is painted into
+  `oldblood-launcher/build/chooser/*.png` to look at.
+
 ## OldBlood HD files
 
 The HD plugin is built separately (117 HD plus OldBlood's trees and grass; see `D:\OldBlood-117HD`,
