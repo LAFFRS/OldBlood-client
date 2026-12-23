@@ -229,7 +229,7 @@ public final class Launcher
 		for (Map<String, Object> a : needed)
 		{
 			String name = (String) a.get("name");
-			status("Downloading the game... (" + mb(done) + " of " + mb(neededBytes) + " MB)");
+			status("Downloading the game... " + percent(done, neededBytes) + "%");
 			byte[] data = fetchTo(base + "/api/client-files/repository/" + name, done, neededBytes);
 			if (!hex(MessageDigest.getInstance("SHA-256").digest(data)).equalsIgnoreCase(String.valueOf(a.get("sha256"))))
 			{
@@ -547,7 +547,7 @@ public final class Launcher
 				if (total > 0)
 				{
 					final int permille = (int) Math.min(1000, (before + got) * 1000 / total);
-					final String text = "Downloading the game... (" + mb(before + got) + " of " + mb(total) + " MB)";
+					final String text = "Downloading the game... " + percent(before + got, total) + "%";
 					SwingUtilities.invokeLater(() ->
 					{
 						bar.setIndeterminate(false);
@@ -585,9 +585,10 @@ public final class Launcher
 		return s.toString();
 	}
 
-	private static String mb(long bytes)
+	/** Whole-number percentage of done out of total, 0 to 100; the launcher never shows sizes. */
+	private static int percent(long done, long total)
 	{
-		return String.format("%.1f", bytes / 1048576.0);
+		return total <= 0 ? 0 : (int) Math.min(100, Math.max(0, done * 100 / total));
 	}
 
 	@SuppressWarnings("unchecked")
