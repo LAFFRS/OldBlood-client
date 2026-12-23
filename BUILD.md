@@ -66,18 +66,31 @@ or `client=custom`); the box is then skipped. "Change client" in the launcher's 
 `--choose` brings the box back. On anything but 64-bit Windows the Custom button is greyed ("Windows only").
 
 - "Change client" is there for as long as a remembered choice is being followed: the checks, the Standard
-  client's download and the wait until the game's window appears (a remembered Custom client waits two
-  seconds for it). A press forgets the remembered choice. Before the Standard client's program has been
-  started, the box comes up at once (a running download is stopped; what was already downloaded is kept).
-  After that it says "You will be asked next time" (`ChangeClient`).
+  client's download and the wait until the game's window appears. A press forgets the remembered choice.
+  Before the Standard client's program has been started, the box comes up at once (a running download is
+  stopped; what was already downloaded is kept). After that it says "You will be asked next time"
+  (`ChangeClient`).
+- A press stops a game file's download within a few milliseconds, however slow or silent the server is:
+  the request runs on a thread of its own and is simply left behind (`Download`). Nothing is closed from
+  another thread; doing that while the server's answer arrived made the JDK throw a NullPointerException
+  and ended the launcher with "OldBlood could not start". The first request of all ("Checking for
+  updates...", up to ten seconds when the server does not answer) is not cut short: the box needs its answer.
+- The way back from a remembered Custom client: before it is started the window says "Starting the Custom
+  Client..." for four seconds with "Change client" as a big button in the middle
+  (`ClientChoice.CUSTOM_WAIT_MILLIS`, `Launcher.customWait`). And the choice is forgotten, so the next start
+  asks again, when the Custom client does not start (not there, fails its check, closes at once) or its
+  `OldBlood.exe` ends with an error within twenty seconds of its start (`ClientChoice.CUSTOM_WATCH_MILLIS`;
+  the launcher stays on without a window for that long). Ending with code 0 does not count: `OldBlood.exe`
+  ends by itself about twelve seconds after it has opened the game, and at once when it hands over to a
+  newer `OldBlood.exe`.
 - `--standard` answers "Standard Client" for one start: no box, nothing remembered or forgotten. For scripts
   and tests. `--choose` and `--standard` are never given to the client, and never to another launcher as
   arguments: when a launcher hands over to the server's launcher (which may be an older one, after a
   rollback) they travel as `-Doldblood.choose=true` / `-Doldblood.standard=true`, which an older launcher and
   the client ignore (`LauncherArgs`).
-- Closing the box with the X starts the Standard client. That is one line:
-  `ClientChoice.CLOSING_THE_BOX_STARTS_STANDARD` (false = close the launcher instead). While the Custom
-  client is being fetched, closing the window stops the fetch and closes the launcher.
+- Closing the box with the X closes the launcher; nothing is started (the owner's decision). That is one
+  line: `ClientChoice.CLOSING_THE_BOX_STARTS_STANDARD` (true = start the Standard client instead). While
+  the Custom client is being fetched, closing the window stops the fetch and closes the launcher too.
 - The whole choosing step runs inside `ClientChoice.safely`: whatever it throws is logged in
   `.oldblood/launcher.log` and the Standard client starts as if the box did not exist.
 
@@ -93,11 +106,14 @@ or `client=custom`); the box is then skipped. "Change client" in the launcher's 
 - Anything going wrong (no internet, a file that fails the check, a start that fails, a fetch that takes
   longer than `CustomClient.MOST_WAIT_MILLIS`, one minute) is one line in the box, and the player can pick
   the Standard client. What `OldBlood.exe` prints when started goes to `.oldblood/custom-start.log`.
-- Where `OldBlood.exe` is downloaded from is **not in this repo** (it is public): see `oldblood.customUrl` in
-  `oldblood.properties`.
+- Where `OldBlood.exe` is downloaded from is `oldblood.customUrl` in `oldblood.properties`, bundled into
+  the launcher (the owner's decision: the address is in this repo so the Custom button works everywhere).
+  What is fetched from there is only ever run after the check above. `-Doldblood.customUrl=...` overrides
+  it for a test; `"custom": {"url": ...}` in the server's bootstrap.json is used when the setting is empty.
 - Tests: `gradle --offline :launcher:test`. They never open a window; the box and the progress view with
   "Change client" are painted into `oldblood-launcher/build/chooser/*.png` to look at. In tests the
-  launcher's folder is `build/test-home`, never the real `.oldblood`.
+  launcher's folder is `build/test-home`, never the real `.oldblood`. `DownloadTest` runs a small server on
+  this PC (127.0.0.1 only) and presses "Change client" 360 times around the moment its answer arrives.
 
 ## OldBlood HD files
 

@@ -73,7 +73,7 @@ public class ChooserPanelTest
 		save(panel, "chooser-working");
 
 		panel.offer(CustomClient.NO_DOWNLOAD, null, true);
-		assertFalse("closing the window now answers the box", panel.busy());
+		assertFalse("closing the window now is the box's X: the launcher quits", panel.busy());
 		assertTrue(panel.standard.isEnabled());
 		assertTrue(panel.remember.isSelected());
 		assertTrue(panel.message.isVisible());

@@ -8,6 +8,7 @@ import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.Signature;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -250,6 +251,28 @@ public class CustomClientTest
 		CustomClient closesAtOnce = new CustomClient(true, dir, godotHome, ADDRESS, (url, most) -> GOOD, exe -> false,
 			CustomClient.sha256(GOOD), ours.getPublic());
 		assertEquals(CustomClient.NO_START, closesAtOnce.start());
+	}
+
+	@Test
+	public void theAddressBuiltIntoTheLauncherMakesTheCustomButtonWork() throws Exception
+	{
+		java.util.Properties bundled = new java.util.Properties();
+		try (java.io.InputStream in = Launcher.class.getResourceAsStream("/oldblood.properties"))
+		{
+			assertTrue("oldblood.properties is bundled", in != null);
+			bundled.load(in);
+		}
+		String address = Launcher.customAddress(bundled, new HashMap<>());
+		assertTrue("oldblood.customUrl is set in oldblood.properties", address != null);
+		assertEquals("https, one line, ending in /", address, CustomClient.usable(address));
+		assertTrue(address.startsWith("https://"));
+		// a PC that never had the Custom client: the button is live
+		assertNull(client(true, address).unavailable());
+		assertEquals(CustomClient.WINDOWS_ONLY, client(false, address).unavailable());
+		// and what it would ask for comes from that address and nowhere else
+		assertEquals(CustomClient.NO_DOWNLOAD, client(true, address).start());
+		assertEquals(Arrays.asList(address + "OldBlood.exe"), fetched);
+		assertTrue(started.isEmpty());
 	}
 
 	@Test

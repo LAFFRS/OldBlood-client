@@ -158,8 +158,107 @@ public class ClientChoiceTest
 		box.answers.add(new ClientChoice.Answer(false, true));
 		assertFalse(ClientChoice.decide(settings, false, custom, box));
 		assertEquals("working Starting the Custom Client...", box.shown.get(0));
-		assertEquals("ask problem=" + CustomClient.NOT_GENUINE + " noCustom=null ticked=true", box.shown.get(1));
+		assertEquals("the tick is off: it is no longer remembered", "ask problem=" + CustomClient.NOT_GENUINE + " noCustom=null ticked=false", box.shown.get(1));
 		assertEquals(ClientChoice.STANDARD, ClientChoice.remembered(settings));
+	}
+
+	@Test
+	public void rememberedCustomThatFailsIsForgottenWhateverTheAnswer()
+	{
+		// the box is closed (the launcher quits), or the launcher is killed while the box is up
+		ClientChoice.remember(settings, ClientChoice.CUSTOM);
+		custom.problem = CustomClient.NO_START;
+		box.answers.add(ClientChoice.Answer.CLOSED);
+		assertFalse(ClientChoice.decide(settings, false, custom, box));
+		assertEquals(1, custom.starts);
+		assertNull("the next start asks again", ClientChoice.remembered(settings));
+
+		// forgotten before the box is even answered
+		ClientChoice.remember(settings, ClientChoice.CUSTOM);
+		final String[] seenInTheBox = new String[1];
+		ClientChoice.Box peeking = new ClientChoice.Box()
+		{
+			@Override
+			public ClientChoice.Answer ask(String problem, String noCustom, boolean ticked)
+			{
+				seenInTheBox[0] = String.valueOf(ClientChoice.remembered(settings));
+				return new ClientChoice.Answer(false, false);
+			}
+
+			@Override
+			public void working(String text)
+			{
+			}
+		};
+		assertFalse(ClientChoice.decide(settings, false, custom, peeking));
+		assertEquals("null", seenInTheBox[0]);
+
+		// and one that cannot run here at all
+		ClientChoice.remember(settings, ClientChoice.CUSTOM);
+		custom.unavailable = CustomClient.WINDOWS_ONLY;
+		box.answers.add(ClientChoice.Answer.CLOSED);
+		assertFalse(ClientChoice.decide(settings, false, custom, box));
+		assertNull(ClientChoice.remembered(settings));
+	}
+
+	@Test
+	public void rememberedCustomThatEndsWithAnErrorSoonAfterItsStartIsForgotten()
+	{
+		assertEquals(20_000, ClientChoice.CUSTOM_WATCH_MILLIS);
+		assertEquals(4000, ClientChoice.CUSTOM_WAIT_MILLIS);
+		final long[] waited = new long[1];
+
+		ClientChoice.remember(settings, ClientChoice.CUSTOM);
+		assertTrue(ClientChoice.forgetIfItEndedBadly(settings, millis ->
+		{
+			waited[0] = millis;
+			return 1;
+		}, 18_000));
+		assertEquals(18_000, waited[0]);
+		assertNull("asked again at the next start", ClientChoice.remembered(settings));
+
+		ClientChoice.remember(settings, ClientChoice.CUSTOM);
+		assertFalse("still running after the wait: it works", ClientChoice.forgetIfItEndedBadly(settings, millis -> null, 18_000));
+		assertEquals(ClientChoice.CUSTOM, ClientChoice.remembered(settings));
+
+		// OldBlood.exe ends by itself with 0 once the game is open, or when it hands over to a newer one
+		assertFalse(ClientChoice.forgetIfItEndedBadly(settings, millis -> 0, 18_000));
+		assertEquals(ClientChoice.CUSTOM, ClientChoice.remembered(settings));
+
+		assertTrue("no time left: one look, no waiting", ClientChoice.forgetIfItEndedBadly(settings, millis ->
+		{
+			waited[0] = millis;
+			return -1073741515;
+		}, -5));
+		assertEquals(0, waited[0]);
+		assertNull(ClientChoice.remembered(settings));
+
+		ClientChoice.remember(settings, ClientChoice.CUSTOM);
+		assertFalse(ClientChoice.forgetIfItEndedBadly(settings, millis ->
+		{
+			throw new InterruptedException();
+		}, 100));
+		assertTrue(Thread.interrupted());
+		assertEquals(ClientChoice.CUSTOM, ClientChoice.remembered(settings));
+	}
+
+	@Test
+	public void aRealProgramThatEndsWithAnErrorIsSeen() throws Exception
+	{
+		String javaExe = System.getProperty("java.home") + File.separator + "bin" + File.separator + "java";
+		ClientChoice.remember(settings, ClientChoice.CUSTOM);
+		Process bad = new ProcessBuilder(javaExe, "--no-such-option-oldblood").redirectErrorStream(true)
+			.redirectOutput(folder.newFile()).start();
+		assertTrue(ClientChoice.forgetIfItEndedBadly(settings,
+			millis -> bad.waitFor(millis, java.util.concurrent.TimeUnit.MILLISECONDS) ? bad.exitValue() : null, 20_000));
+		assertNull(ClientChoice.remembered(settings));
+
+		ClientChoice.remember(settings, ClientChoice.CUSTOM);
+		Process good = new ProcessBuilder(javaExe, "-version").redirectErrorStream(true)
+			.redirectOutput(folder.newFile()).start();
+		assertFalse(ClientChoice.forgetIfItEndedBadly(settings,
+			millis -> good.waitFor(millis, java.util.concurrent.TimeUnit.MILLISECONDS) ? good.exitValue() : null, 20_000));
+		assertEquals(ClientChoice.CUSTOM, ClientChoice.remembered(settings));
 	}
 
 	@Test
@@ -206,10 +305,12 @@ public class ClientChoiceTest
 	}
 
 	@Test
-	public void closingTheBoxStartsTheStandardClient()
+	public void closingTheBoxQuitsTheLauncher()
 	{
-		// what the owner was told; ClientChoice.CLOSING_THE_BOX_STARTS_STANDARD is the one line to change
-		assertTrue(ClientChoice.CLOSING_THE_BOX_STARTS_STANDARD);
+		// the owner's decision: the X closes the launcher, nothing is started.
+		// ClientChoice.CLOSING_THE_BOX_STARTS_STANDARD is the one line to change.
+		assertFalse(ClientChoice.CLOSING_THE_BOX_STARTS_STANDARD);
+		// a box that could not be shown at all still means the Standard client
 		ClientChoice.remember(settings, ClientChoice.CUSTOM);
 		box.answers.add(ClientChoice.Answer.CLOSED);
 		assertFalse(ClientChoice.decide(settings, true, custom, box));

@@ -60,4 +60,45 @@ public class ChangeClientButtonTest
 		assertFalse(Launcher.changer.asked());
 		save(panel, "progress-next-time");
 	}
+
+	@Test
+	public void aRememberedCustomClientIsAnnouncedWithABigChangeClient() throws Exception
+	{
+		ClientChoice.remember(Launcher.SETTINGS, ClientChoice.CUSTOM);
+		Launcher.changer.newStart();
+		try
+		{
+			JPanel panel = Launcher.progressPanel();
+			int small = Launcher.change.getPreferredSize().height;
+			java.awt.Font before = Launcher.change.getFont();
+			Launcher.customWait(true);
+			assertEquals("Starting the Custom Client...", Launcher.label.getText());
+			assertEquals("Change client", Launcher.change.getText());
+			assertTrue(Launcher.change.isVisible() && Launcher.change.isEnabled());
+			assertTrue("a real button now", Launcher.change.isBorderPainted() && Launcher.change.isContentAreaFilled());
+			assertTrue(Launcher.change.getFont().isBold() && Launcher.change.getFont().getSize() > before.getSize());
+			assertTrue("bigger than the small entry", Launcher.change.getPreferredSize().height >= small + 10);
+			save(panel, "progress-custom-wait");
+			int width = panel.getPreferredSize().width;
+			int middle = Launcher.change.getX() + Launcher.change.getWidth() / 2;
+			assertTrue("in the middle, not tucked in the corner: " + middle + " of " + width, Math.abs(middle - (width - 28) / 2) <= 2);
+
+			Launcher.change.doClick(0);
+			assertNull("the remembered Custom client is forgotten at once", ClientChoice.remembered(Launcher.SETTINGS));
+			assertTrue(Launcher.changer.take());
+			assertEquals("You will be asked in a moment", Launcher.change.getText());
+
+			// and back to the small entry for the Standard client's download
+			panel = Launcher.progressPanel();
+			Launcher.customWait(true);
+			Launcher.customWait(false);
+			assertFalse(Launcher.change.isBorderPainted() || Launcher.change.isContentAreaFilled());
+			assertEquals(small, Launcher.change.getPreferredSize().height);
+		}
+		finally
+		{
+			ClientChoice.remember(Launcher.SETTINGS, null);
+			Launcher.changer.take();
+		}
+	}
 }

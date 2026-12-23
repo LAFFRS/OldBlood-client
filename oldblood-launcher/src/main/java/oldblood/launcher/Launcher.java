@@ -28,6 +28,7 @@ import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Cursor;
 import java.awt.FlowLayout;
+import java.awt.Font;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.awt.event.WindowListener;
@@ -80,8 +81,10 @@ import javax.swing.SwingUtilities;
  * optional 3D client for 64-bit Windows, see {@link CustomClient}. "Remember my choice" keeps the
  * answer in .oldblood/launcher.properties; "Change client" in the window (there for as long as a
  * remembered choice is being followed, see {@link ChangeClient}), or starting with --choose, brings the
- * box back; --standard answers Standard for one start without a box. Closing the box, or anything at all
- * going wrong in the choosing, means Standard: the whole step runs inside {@link ClientChoice#safely}.
+ * box back; --standard answers Standard for one start without a box. Closing the box with the X closes
+ * the launcher. Anything at all going wrong in the choosing means Standard: the whole step runs inside
+ * {@link ClientChoice#safely}. A remembered Custom client is announced for four seconds with a big
+ * "Change client", and forgotten when it does not start or ends with an error within twenty seconds.
  */
 public final class Launcher
 {
@@ -122,11 +125,16 @@ public final class Launcher
 	private static volatile boolean chooserBroken;
 	/** The box's listener for the window's X, while the box is up. */
 	private static WindowListener boxClosing;
-	/** The game download in progress, so "Change client" can stop it at once. */
-	private static volatile HttpURLConnection downloading;
+	/** The Custom client's OldBlood.exe as started by this launcher, and when. */
+	private static volatile Process customProcess;
+	private static volatile long customStartedAt;
+	/** The row "Change client" sits in, and whether it is the big one of the wait before a remembered Custom client. */
+	private static JPanel changeRow;
+	private static Font changeSmallFont;
+	private static javax.swing.border.Border changeSmallBorder;
 
 	/** "Change client" was pressed while the Standard client was being checked or downloaded: back to the box. */
-	private static final class ChangeAsked extends RuntimeException
+	static final class ChangeAsked extends RuntimeException
 	{
 		ChangeAsked()
 		{
@@ -233,6 +241,7 @@ public final class Launcher
 				});
 				if (customStarted)
 				{
+					watchCustom();
 					System.exit(0); // the Custom client is running
 				}
 			}
@@ -249,10 +258,43 @@ public final class Launcher
 		}
 	}
 
+	/** "Change client" was pressed and the box has not been shown since. */
+	private static boolean changeOwed()
+	{
+		return changer.asked() && !chooserBroken;
+	}
+
+	/**
+	 * The Custom client was started. When it is the remembered choice, the launcher stays on for a while
+	 * without a window: should OldBlood.exe end with an error in its first twenty seconds, the choice is
+	 * forgotten, so the next start asks again instead of running into the same wall.
+	 */
+	private static void watchCustom()
+	{
+		try
+		{
+			final Process p = customProcess;
+			if (p == null || !ClientChoice.CUSTOM.equals(ClientChoice.remembered(SETTINGS)))
+			{
+				return;
+			}
+			SwingUtilities.invokeLater(() -> frame.dispose());
+			long left = ClientChoice.CUSTOM_WATCH_MILLIS - (System.currentTimeMillis() - customStartedAt);
+			if (ClientChoice.forgetIfItEndedBadly(SETTINGS, millis -> p.waitFor(millis, TimeUnit.MILLISECONDS) ? p.exitValue() : null, left))
+			{
+				log("the Custom client's OldBlood.exe ended with code " + p.exitValue() + " soon after its start: the remembered choice was forgotten");
+			}
+		}
+		catch (Throwable t)
+		{
+			log("watching the Custom client failed: " + t);
+		}
+	}
+
 	/** Throws when "Change client" was pressed, so the box is shown at once. */
 	private static void orChange()
 	{
-		if (changer.asked() && !chooserBroken)
+		if (changeOwed())
 		{
 			throw new ChangeAsked();
 		}
@@ -413,7 +455,7 @@ public final class Launcher
 	 * oldblood.properties, else the server's bootstrap.json ("custom": {"url": ...}). Null when none is
 	 * set: the Custom client is then only offered where it is installed already.
 	 */
-	private static String customAddress(Properties bundled, Map<String, Object> boot)
+	static String customAddress(Properties bundled, Map<String, Object> boot)
 	{
 		String address = setting("oldblood.customUrl", bundled, "");
 		if (address.isEmpty() && boot.get("custom") instanceof Map)
@@ -443,11 +485,19 @@ public final class Launcher
 		String remembered = ClientChoice.remembered(SETTINGS);
 		if (!choose && !changer.asked() && ClientChoice.CUSTOM.equals(remembered) && custom.unavailable() == null)
 		{
-			// the Custom client starts at once: leave a moment to press "Change client"
-			status("Starting the Custom Client...");
-			for (int i = 0; i < 20 && !changer.asked(); i++)
+			// the way back from a remembered Custom client: four seconds with "Change client" big in the window
+			SwingUtilities.invokeAndWait(() -> customWait(true));
+			try
 			{
-				Thread.sleep(100);
+				long until = System.currentTimeMillis() + ClientChoice.CUSTOM_WAIT_MILLIS;
+				while (System.currentTimeMillis() < until && !changer.asked())
+				{
+					Thread.sleep(50);
+				}
+			}
+			finally
+			{
+				SwingUtilities.invokeLater(() -> customWait(false));
 			}
 		}
 		Window box = new Window();
@@ -466,7 +516,7 @@ public final class Launcher
 	}
 
 	/** Like fetchTo, without the progress bar, with a size limit, and with errors that don't name the address. */
-	private static byte[] fetchQuietly(String url, int most) throws IOException
+	static byte[] fetchQuietly(String url, int most) throws IOException
 	{
 		HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
 		c.setConnectTimeout(10000);
@@ -507,6 +557,8 @@ public final class Launcher
 	private static boolean startCustom(File exe) throws IOException
 	{
 		Process p = CustomClient.process(exe, CUSTOM_LOG).start();
+		customProcess = p;
+		customStartedAt = System.currentTimeMillis();
 		try
 		{
 			if (p.waitFor(2, TimeUnit.SECONDS) && p.exitValue() != 0)
@@ -827,77 +879,35 @@ public final class Launcher
 		return v == null || v.trim().isEmpty() ? fallback : v.trim();
 	}
 
-	/** Downloads url; when total > 0 the progress bar shows (before + this file's bytes) of total. */
-	private static byte[] fetchTo(String url, long before, long total) throws IOException
+	/**
+	 * Downloads url; when total > 0 it is a game file: the progress bar shows (before + this file's bytes)
+	 * of total, and "Change client" stops it at once (ChangeAsked), however slow or silent the server is.
+	 * See {@link Download}: no connection is kept here, and nothing a stopped request throws comes back.
+	 */
+	static byte[] fetchTo(String url, long before, long total) throws IOException
 	{
-		HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
-		c.setConnectTimeout(10000);
-		c.setReadTimeout(30000);
-		c.setRequestProperty("User-Agent", "OldBlood-launcher/" + VERSION);
-		c.setUseCaches(false);
-		// A game file: "Change client" stops it at once (the press closes this connection).
 		final boolean game = total > 0;
-		if (game)
-		{
-			downloading = c;
-			orChange();
-		}
 		try
 		{
-			return read(c, url, before, total, game);
-		}
-		catch (IOException e)
-		{
-			if (game)
+			return Download.get(url, "OldBlood-launcher/" + VERSION, 10000, 30000, () -> game && changeOwed(), !game ? null : got ->
 			{
-				orChange();
-			}
-			throw e;
-		}
-		finally
-		{
-			if (game)
-			{
-				downloading = null;
-			}
-		}
-	}
-
-	private static byte[] read(HttpURLConnection c, String url, long before, long total, boolean game) throws IOException
-	{
-		int code = c.getResponseCode();
-		if (code != 200)
-		{
-			throw new IOException("the server answered " + code + " for " + url);
-		}
-		ByteArrayOutputStream out = new ByteArrayOutputStream(Math.max(1024, (int) Math.min(Integer.MAX_VALUE, c.getContentLengthLong())));
-		try (InputStream in = c.getInputStream())
-		{
-			byte[] buf = new byte[65536];
-			int n;
-			long got = 0;
-			while ((n = in.read(buf)) > 0)
-			{
-				if (game)
+				final int permille = (int) Math.min(1000, (before + got) * 1000 / total);
+				final String text = "Downloading the game... " + percent(before + got, total) + "%";
+				SwingUtilities.invokeLater(() ->
 				{
-					orChange();
-				}
-				out.write(buf, 0, n);
-				got += n;
-				if (total > 0)
-				{
-					final int permille = (int) Math.min(1000, (before + got) * 1000 / total);
-					final String text = "Downloading the game... " + percent(before + got, total) + "%";
-					SwingUtilities.invokeLater(() ->
+					if (!changeOwed())
 					{
 						bar.setIndeterminate(false);
 						bar.setValue(permille);
 						label.setText(text);
-					});
-				}
-			}
+					}
+				});
+			});
 		}
-		return out.toByteArray();
+		catch (Download.Stopped pressed)
+		{
+			throw new ChangeAsked();
+		}
 	}
 
 	private static String sha256(File f) throws Exception
@@ -1079,13 +1089,7 @@ public final class Launcher
 				boolean now = changer.pressed() == ChangeClient.Reply.ASK_NOW && !chooserBroken;
 				change.setEnabled(false);
 				change.setText(now ? ChangeClient.IN_A_MOMENT : ChangeClient.NEXT_TIME);
-				HttpURLConnection busy = downloading;
-				if (now && busy != null)
-				{
-					Thread stop = new Thread(busy::disconnect, "OldBlood change client");
-					stop.setDaemon(true);
-					stop.start();
-				}
+				// a download in progress sees the press by itself within a few milliseconds (Download)
 			}
 			catch (Throwable t)
 			{
@@ -1098,9 +1102,42 @@ public final class Launcher
 		JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
 		right.setOpaque(false);
 		right.add(change);
+		changeRow = right;
+		changeSmallFont = change.getFont();
+		changeSmallBorder = change.getBorder();
 		foot.add(right, BorderLayout.SOUTH);
 		panel.add(foot, BorderLayout.SOUTH);
 		return panel;
+	}
+
+	/**
+	 * On the window's thread. The wait before a remembered Custom client is started: one plain line and
+	 * "Change client" as a real, big button in the middle, so nobody is stuck with a client that does not
+	 * work for them. Off again: the small entry at the right, as during the Standard client's download.
+	 */
+	static void customWait(boolean on)
+	{
+		if (on)
+		{
+			label.setText(ClientChoice.STARTING_CUSTOM);
+			change.setVisible(true);
+		}
+		change.setFont(on ? changeSmallFont.deriveFont(Font.BOLD, 14f) : changeSmallFont);
+		change.setForeground(on ? new Color(244, 226, 190) : new Color(170, 150, 122));
+		change.setContentAreaFilled(on);
+		change.setOpaque(on);
+		change.setBackground(new Color(122, 20, 20));
+		change.setBorderPainted(on);
+		change.setBorder(!on ? changeSmallBorder : BorderFactory.createCompoundBorder(
+			BorderFactory.createLineBorder(new Color(196, 150, 72)), BorderFactory.createEmptyBorder(5, 17, 5, 17)));
+		((FlowLayout) changeRow.getLayout()).setAlignment(on ? FlowLayout.CENTER : FlowLayout.RIGHT);
+		((FlowLayout) changeRow.getLayout()).setVgap(on ? 4 : 0);
+		changeRow.revalidate();
+		if (frame != null)
+		{
+			frame.pack();
+			frame.setLocationRelativeTo(null);
+		}
 	}
 
 	private static void status(String text)

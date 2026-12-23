@@ -44,10 +44,50 @@ final class ClientChoice
 	static final String CUSTOM = "custom";
 	private static final String KEY = "client";
 	/**
-	 * What closing the box with the X does: true starts the Standard client (what the owner was told),
-	 * false closes the launcher without starting anything. The one line to change.
+	 * What closing the box with the X does: false closes the launcher without starting anything (the
+	 * owner's decision), true would start the Standard client. The one line to change.
 	 */
-	static final boolean CLOSING_THE_BOX_STARTS_STANDARD = true;
+	static final boolean CLOSING_THE_BOX_STARTS_STANDARD = false;
+
+	/** The line shown, with a big "Change client", before a remembered Custom client is started. */
+	static final String STARTING_CUSTOM = "Starting the Custom Client...";
+	/** How long that line stays before the Custom client is started. */
+	static final long CUSTOM_WAIT_MILLIS = 4000;
+	/** A remembered Custom client that ends with an error within this long of its start is forgotten. */
+	static final long CUSTOM_WATCH_MILLIS = 20_000;
+
+	/** A started program, as far as watching its first seconds goes. */
+	interface Started
+	{
+		/** Its exit code when it ended within so many milliseconds, else null (still running). */
+		Integer endedWithin(long millis) throws InterruptedException;
+	}
+
+	/**
+	 * Waits (at most millis) to see whether the started Custom client ends with an error, and forgets the
+	 * remembered choice when it does, so the next start asks again. Ending with code 0 is not an error:
+	 * the Custom client's OldBlood.exe ends by itself some twelve seconds after it has opened the game,
+	 * and at once when it hands over to a newer OldBlood.exe.
+	 *
+	 * @return true when the choice was forgotten
+	 */
+	static boolean forgetIfItEndedBadly(File settings, Started started, long millis)
+	{
+		try
+		{
+			Integer code = started.endedWithin(Math.max(0, millis));
+			if (code != null && code != 0)
+			{
+				remember(settings, null);
+				return true;
+			}
+		}
+		catch (InterruptedException e)
+		{
+			Thread.currentThread().interrupt();
+		}
+		return false;
+	}
 
 	/** The box the player answers in. */
 	interface Box
@@ -77,7 +117,7 @@ final class ClientChoice
 
 	static final class Answer
 	{
-		/** The box was closed: the Standard client, and what is remembered stays as it is. */
+		/** The box could not be shown (or, were closing it to mean Standard, was closed): the Standard client, and what is remembered stays as it is. */
 		static final Answer CLOSED = new Answer(false, false);
 
 		final boolean custom;
@@ -128,7 +168,8 @@ final class ClientChoice
 	/**
 	 * Decides, asking the player when nothing is remembered (or ask is set), and starts the Custom
 	 * client when that is the choice. A Custom client that can't start is said in the box, which then
-	 * offers the choice again, so the player is never left with nothing.
+	 * offers the choice again, so the player is never left with nothing. A remembered Custom client that
+	 * can't start is forgotten there and then: the next start asks again, whatever happens to this one.
 	 *
 	 * @return true when the Custom client was started (the launcher is done), false to go on with the Standard client
 	 */
@@ -145,13 +186,15 @@ final class ClientChoice
 			problem = custom.unavailable() != null ? "The Custom Client is not available on this PC." : null;
 			if (problem == null)
 			{
-				box.working("Starting the Custom Client...");
+				box.working(STARTING_CUSTOM);
 				problem = custom.start();
 			}
 			if (problem == null)
 			{
 				return true;
 			}
+			remember(settings, null);
+			remembered = null;
 		}
 		for (; ; )
 		{

@@ -55,6 +55,13 @@ final class ChangeClient
 		this.settings = settings;
 	}
 
+	/** As at the launcher's start: nothing pressed, nothing starting. For tests, which share one launcher. */
+	synchronized void newStart()
+	{
+		asked = false;
+		starting = false;
+	}
+
 	/** "Change client" was pressed. */
 	synchronized Reply pressed()
 	{

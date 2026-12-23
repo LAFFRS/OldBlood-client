@@ -147,7 +147,8 @@ final class ChooserPanel extends JPanel
 
 	/**
 	 * True while the Custom client is being fetched or started (between working and the next offer).
-	 * Closing the window then stops that and closes the launcher; otherwise closing answers the box.
+	 * Closing the window then stops that and closes the launcher; otherwise closing does what
+	 * ClientChoice.CLOSING_THE_BOX_STARTS_STANDARD says (it closes the launcher).
 	 */
 	boolean busy()
 	{
