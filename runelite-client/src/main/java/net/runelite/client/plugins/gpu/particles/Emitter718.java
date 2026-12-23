@@ -149,6 +149,7 @@ public final class Emitter718
 	private int nx, ny, nz;
 	private int hBase, hRange, vBase, vRange;
 	private boolean prewarmed;
+	private int spawned;
 
 	/**
 	 * @param effector looks up the global effectors the type names (may return null)
@@ -258,6 +259,7 @@ public final class Emitter718
 			}
 			double s = 1 - (u + w);
 			Particle718 p = new Particle718();
+			p.seq = spawned++;
 			p.x = Math.floor(w * c[3] + u * c[0] + s * c[6]) * 4096;
 			p.y = Math.floor(w * c[4] + u * c[1] + s * c[7]) * 4096;
 			p.z = Math.floor(w * c[5] + u * c[2] + s * c[8]) * 4096;

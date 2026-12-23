@@ -32,7 +32,7 @@ import java.util.function.IntFunction;
  * The particle textures as one array of {@link #SIZE} square RGBA layers, filled as emitters first need
  * them. Layer 0 is a soft white dot, what every particle drew before textures (and still draws when its
  * texture is missing). The 718 GL client modulates the texture by the particle's colour and alpha and
- * alpha-blends it, which ParticlePass718 copies. {@link #version()} changes when a layer is added. The
+ * alpha-blends it, which OldBlood HD copies. {@link #version()} changes when a layer is added. The
  * browser client's twin is render/particles/ParticleScene718.ts ParticleTextures718.
  */
 public final class ParticleTextures718

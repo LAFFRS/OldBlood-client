@@ -61,7 +61,15 @@ public class ParticleScene718Test
 		return new Vertices(n, x, y, z);
 	}
 
+	/** A scene drawing the 718 simulation itself; the subtle look is tested on its own (subtleLook). */
 	private static ParticleScene718 scene(Vertices rest)
+	{
+		ParticleScene718 s = subtleScene(rest);
+		s.subtle = false;
+		return s;
+	}
+
+	private static ParticleScene718 subtleScene(Vertices rest)
 	{
 		return new ParticleScene718(Particle718Fixtures.library(), id -> id == 820 ? rest : null, Particle718Fixtures.mulberry32(42));
 	}
@@ -300,5 +308,49 @@ public class ParticleScene718Test
 			p.finish();
 		}
 		assertEquals(0, p.effectCount());
+	}
+
+	@Test
+	public void subtleFactor()
+	{
+		assertEquals(ParticleScene718.SUBTLE_ALPHA, ParticleScene718.subtleFactor(0, 100, 100), 0);
+		for (int seq = 1; seq < ParticleScene718.SUBTLE_KEEP_EVERY; seq++)
+		{
+			assertEquals(0, ParticleScene718.subtleFactor(seq, 100, 100), 0);
+		}
+		double half = ParticleScene718.subtleFactor(ParticleScene718.SUBTLE_KEEP_EVERY, 50, 100);
+		assertTrue("fading at half its life " + half, half > 0 && half < ParticleScene718.SUBTLE_ALPHA);
+		assertEquals("gone before its 718 life ends", 0, ParticleScene718.subtleFactor(0, 30, 100), 0);
+	}
+
+	/** The same effect plain and subtle (owner 2026-12-23: HD only, toned down hugely): a quarter or fewer, fainter. */
+	@Test
+	public void subtleLook()
+	{
+		int[] plainN = new int[1], subtleN = new int[1];
+		double[] plainA = new double[1], subtleA = new double[1];
+		for (int pass = 0; pass < 2; pass++)
+		{
+			ParticleScene718 s = pass == 0 ? scene(model820(0)) : subtleScene(model820(0));
+			Object key = new Object();
+			double t = 1_000_000;
+			for (int f = 0; f <= 10; f++)
+			{
+				s.begin(t + f * 100);
+				s.track(key, 820, 50, model820(-f), 6400, 0, 3200, 512);
+				s.finish();
+			}
+			int n = s.count();
+			double a = 0;
+			for (int i = 0; i < n; i++)
+			{
+				a += s.data[i * ParticleScene718.FLOATS_PER_PARTICLE + 7];
+			}
+			(pass == 0 ? plainN : subtleN)[0] = n;
+			(pass == 0 ? plainA : subtleA)[0] = a;
+		}
+		assertTrue("plain " + plainN[0], plainN[0] > 200);
+		assertTrue("subtle " + subtleN[0] + " of " + plainN[0], subtleN[0] > 0 && subtleN[0] <= plainN[0] / ParticleScene718.SUBTLE_KEEP_EVERY + 1);
+		assertTrue("a quarter of the light or less " + subtleA[0] + " vs " + plainA[0], subtleA[0] <= plainA[0] / 4);
 	}
 }

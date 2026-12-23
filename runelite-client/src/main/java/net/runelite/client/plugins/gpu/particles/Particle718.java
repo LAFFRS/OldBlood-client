@@ -46,4 +46,6 @@ public final class Particle718
 	/** The fractional low bytes the fades carry, as the 718 client keeps them. */
 	public int fraction;
 	public boolean alive = true;
+	/** Its place in its emitter's spawn order (0 first), so the subtle look can keep a steady share. */
+	public int seq;
 }

@@ -65,6 +65,34 @@ public final class ParticleScene718
 	/** x, y, z, half size, r, g, b, a, texture layer. */
 	public static final int FLOATS_PER_PARTICLE = 9;
 
+	/*
+	 * The subtle look (owner 2026-12-23: "toned down hugely", HD only). The simulation stays the 718 one; only what
+	 * is written to data changes: one particle in SUBTLE_KEEP_EVERY (by spawn order, so a steady quarter of the
+	 * emission), SUBTLE_SIZE of the size, SUBTLE_ALPHA of the opacity (and so of the glow), and each one fades out
+	 * between SUBTLE_FADE_FROM and SUBTLE_FADE_TO of its life, so trails are shorter. The browser client uses the
+	 * same numbers (ParticleScene718.ts).
+	 */
+	public static final int SUBTLE_KEEP_EVERY = 4;
+	public static final double SUBTLE_SIZE = 0.7;
+	public static final double SUBTLE_ALPHA = 0.5;
+	public static final double SUBTLE_FADE_FROM = 0.4;
+	public static final double SUBTLE_FADE_TO = 0.65;
+
+	/** The subtle look's opacity factor for a particle (0: not drawn). */
+	public static double subtleFactor(int seq, int life, int lifespan)
+	{
+		if (seq % SUBTLE_KEEP_EVERY != 0)
+		{
+			return 0;
+		}
+		double age = lifespan > 0 ? 1 - (double) life / lifespan : 0;
+		double fade = Math.min(1, Math.max(0, (SUBTLE_FADE_TO - age) / (SUBTLE_FADE_TO - SUBTLE_FADE_FROM)));
+		return SUBTLE_ALPHA * fade;
+	}
+
+	/** The subtle look (subtleFactor); off only in tests that check the 718 simulation itself. */
+	public boolean subtle = true;
+
 	/** A model's vertices (un-animated, or animated). */
 	public static final class Vertices
 	{
@@ -449,15 +477,20 @@ public final class ParticleScene718
 					{
 						continue;
 					}
+					double tone = subtle ? subtleFactor(p.seq, p.life, p.lifespan) : 1;
+					if (tone <= 0)
+					{
+						continue;
+					}
 					int o = n * FLOATS_PER_PARTICLE;
 					out[o] = (float) (p.x / 4096 / UNITS_PER_OSRS);
 					out[o + 1] = (float) (p.y / 4096 / UNITS_PER_OSRS);
 					out[o + 2] = (float) (p.z / 4096 / UNITS_PER_OSRS);
-					out[o + 3] = (float) (Math.max(1, p.size / 4096) / UNITS_PER_OSRS);
+					out[o + 3] = (float) (Math.max(1, p.size / 4096) * (subtle ? SUBTLE_SIZE : 1) / UNITS_PER_OSRS);
 					out[o + 4] = ((p.colour >> 16) & 0xff) / 255f;
 					out[o + 5] = ((p.colour >> 8) & 0xff) / 255f;
 					out[o + 6] = (p.colour & 0xff) / 255f;
-					out[o + 7] = ((p.colour >>> 24) & 0xff) / 255f;
+					out[o + 7] = (float) (((p.colour >>> 24) & 0xff) / 255.0 * tone);
 					out[o + 8] = layer;
 					n++;
 				}
