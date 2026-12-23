@@ -72,14 +72,13 @@ public interface RealWeatherConfig extends Config
 		}
 	}
 
-	@ConfigSection(name = "Day and night", description = "The day and night cycle, the same for every player", position = 10)
-	String clock = "clock";
-
 	@ConfigSection(name = "Weather effects", description = "What the weather draws", position = 20)
 	String effects = "effects";
 
-	@ConfigItem(keyName = "lighting", name = "Day and night lighting", section = clock, position = 1,
-		description = "Dim the world at night and tint dawn and dusk. The cycle is the same for every player.")
+	// OldBlood (owner 2026-12-23): no day/night settings. Hidden and never read: the world always dims at night on the
+	// shared cycle at the default night brightness (WeatherOptions.from), the same as the browser client.
+	@ConfigItem(keyName = "lighting", name = "Day and night lighting", position = 1, hidden = true,
+		description = "Not a choice: the world dims at night on the shared cycle, the same for every player.")
 	default boolean lighting()
 	{
 		return true;
@@ -87,8 +86,8 @@ public interface RealWeatherConfig extends Config
 
 	@Range(min = 30, max = 100)
 	@Units(Units.PERCENT)
-	@ConfigItem(keyName = "nightBrightness", name = "Night brightness", section = clock, position = 2,
-		description = "How bright the darkest hour of the night is.")
+	@ConfigItem(keyName = "nightBrightness", name = "Night brightness", position = 2, hidden = true,
+		description = "Not a choice: the darkest hour of the night is the same for every player.")
 	default int nightBrightness()
 	{
 		return 65;

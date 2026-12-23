@@ -64,15 +64,18 @@ public final class WeatherOptions
 		this.weatherAudio = weatherAudio;
 	}
 
+	/** Day and night lighting is always on, at this night brightness: no day/night settings (owner 2026-12-23). */
+	public static final double NIGHT_BRIGHTNESS = 0.65;
+
 	public static WeatherOptions from(RealWeatherConfig c)
 	{
-		return new WeatherOptions(c.weather(), c.lighting(), c.nightBrightness() / 100.0, c.wetSurfaces(), c.fog(),
+		return new WeatherOptions(c.weather(), true, NIGHT_BRIGHTNESS, c.wetSurfaces(), c.fog(),
 			c.fogAmount() / 100.0, c.lightning(), c.reducedEffects(), c.quality(), c.weatherAudio());
 	}
 
 	/** The defaults (the browser's): for tests. */
 	public static WeatherOptions defaults()
 	{
-		return new WeatherOptions(true, true, 0.65, true, true, 1, true, false, RealWeatherConfig.Quality.MEDIUM, true);
+		return new WeatherOptions(true, true, NIGHT_BRIGHTNESS, true, true, 1, true, false, RealWeatherConfig.Quality.MEDIUM, true);
 	}
 }
