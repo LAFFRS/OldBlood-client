@@ -65,11 +65,11 @@ class HdProgressWindow extends JFrame
 		{
 			bar.setIndeterminate(false);
 			bar.setValue((int) Math.min(1000, done * 1000 / total));
-			label.setText(String.format(Locale.ROOT, "Downloading OldBlood HD... %.1f of %.1f MB", done / 1048576.0, total / 1048576.0));
+			label.setText(String.format(Locale.ROOT, "Downloading OldBlood HD... %d%%", (int) Math.min(100, done * 100 / total)));
 		}
 		else
 		{
-			label.setText(String.format(Locale.ROOT, "Downloading OldBlood HD... %.1f MB", done / 1048576.0));
+			label.setText("Downloading OldBlood HD...");
 		}
 	}
 }
