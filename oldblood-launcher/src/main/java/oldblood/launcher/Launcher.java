@@ -383,6 +383,28 @@ public final class Launcher
 		startClient(boot, artifacts, host, httpPort, args);
 	}
 
+	/** True when version a (such as 1.3) is higher than b (such as 1.2); anything unreadable is not newer. */
+	static boolean newer(String a, String b)
+	{
+		try
+		{
+			String[] x = a.trim().split("\\."), y = b.trim().split("\\.");
+			for (int i = 0; i < Math.max(x.length, y.length); i++)
+			{
+				int m = i < x.length ? Integer.parseInt(x[i]) : 0, n = i < y.length ? Integer.parseInt(y[i]) : 0;
+				if (m != n)
+				{
+					return m > n;
+				}
+			}
+		}
+		catch (RuntimeException e)
+		{
+			// "dev", null, letters: treat as not newer, so the server's launcher wins as before
+		}
+		return false;
+	}
+
 	/**
 	 * If the server's launcher differs from this one: fetch it (or reuse a checked copy), start it with
 	 * --oldblood-replace=this jar, and close. Returns when this launcher should carry on: it is up to
@@ -404,6 +426,14 @@ public final class Launcher
 			}
 			if (sha256(self).equals(want))
 			{
+				deleteStaged(null);
+				return;
+			}
+			// A launcher NEWER than the server's (a test copy, or a server rolled back) is never swapped for the older one.
+			String theirs = String.valueOf(asMap(boot.get("launcher")).get("version"));
+			if (newer(VERSION, theirs))
+			{
+				log("launcher " + VERSION + " is newer than the server's " + theirs + ": kept");
 				deleteStaged(null);
 				return;
 			}
