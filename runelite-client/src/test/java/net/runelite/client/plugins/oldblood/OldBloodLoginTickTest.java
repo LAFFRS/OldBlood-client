@@ -1,0 +1,84 @@
+package net.runelite.client.plugins.oldblood;
+
+import com.google.inject.Guice;
+import com.google.inject.testing.fieldbinder.Bind;
+import com.google.inject.testing.fieldbinder.BoundFieldModule;
+import java.awt.Canvas;
+import java.awt.event.MouseEvent;
+import javax.inject.Inject;
+import net.runelite.api.Client;
+import net.runelite.api.GameState;
+import net.runelite.client.callback.ClientThread;
+import net.runelite.client.config.ConfigManager;
+import net.runelite.client.input.MouseListener;
+import net.runelite.client.input.MouseManager;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.mockito.ArgumentCaptor;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import org.mockito.Mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import org.mockito.junit.MockitoJUnitRunner;
+
+@RunWith(MockitoJUnitRunner.Silent.class)
+public class OldBloodLoginTickTest
+{
+	@Mock
+	@Bind
+	private Client client;
+	@Mock
+	@Bind
+	private ClientThread clientThread;
+	@Mock
+	@Bind
+	private MouseManager mouseManager;
+	@Mock
+	@Bind
+	private ConfigManager configManager;
+	@Inject
+	private OldBloodLoginPlugin plugin;
+
+	@Before
+	public void before()
+	{
+		Guice.createInjector(BoundFieldModule.of(this)).injectMembers(this);
+		when(client.getGameState()).thenReturn(GameState.LOGIN_SCREEN);
+		when(client.getCanvasWidth()).thenReturn(965); // the title is 100 in
+	}
+
+	private MouseEvent press(int x, int y)
+	{
+		ArgumentCaptor<MouseListener> listener = ArgumentCaptor.forClass(MouseListener.class);
+		plugin.startUp();
+		verify(mouseManager).registerMouseListener(anyInt(), listener.capture());
+		return listener.getValue().mousePressed(new MouseEvent(new Canvas(), MouseEvent.MOUSE_PRESSED, 0, 0, x, y, 1, false, MouseEvent.BUTTON1));
+	}
+
+	@Test
+	public void theTickStopsTheMovingBackgroundAndIsRemembered()
+	{
+		assertTrue(press(113, 480).isConsumed());
+		verify(configManager).setConfiguration("oldbloodlogin", "movingBackground", false);
+	}
+
+	@Test
+	public void tickingItAgainTurnsItOn()
+	{
+		when(configManager.getConfiguration("oldbloodlogin", "movingBackground")).thenReturn("false");
+		press(113, 480);
+		verify(configManager).setConfiguration("oldbloodlogin", "movingBackground", true);
+	}
+
+	@Test
+	public void clicksElsewhereGoToTheGame()
+	{
+		assertFalse(press(400, 300).isConsumed());
+		verify(configManager, never()).setConfiguration(any(), any(), (Object) any());
+	}
+}

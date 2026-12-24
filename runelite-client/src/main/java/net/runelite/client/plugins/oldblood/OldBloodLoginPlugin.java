@@ -24,15 +24,26 @@
  */
 package net.runelite.client.plugins.oldblood;
 
+import java.awt.Color;
+import java.awt.Font;
 import java.awt.Graphics2D;
+import java.awt.Image;
 import java.awt.Rectangle;
 import java.awt.event.MouseEvent;
 import java.math.BigInteger;
 import java.awt.RenderingHints;
+import java.awt.Shape;
+import java.awt.geom.Area;
+import java.awt.geom.RoundRectangle2D;
 import java.awt.image.BufferedImage;
+import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.util.Arrays;
+import java.util.List;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import javax.inject.Inject;
+import javax.swing.ImageIcon;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
@@ -43,16 +54,19 @@ import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.gameval.SpriteID;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.callback.Hooks;
+import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.input.MouseAdapter;
 import net.runelite.client.input.MouseManager;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
+import net.runelite.client.ui.FontManager;
 import net.runelite.client.util.ImageUtil;
 
 /**
  * The OldBlood login screen: the game's own title screen and login box, on the OldBlood art
- * (oldblood/art/login-screen.png, which has the OldBlood logo in it). The game's logo is hidden
+ * (oldblood/art/login-screen.png), moving once {@link OldBloodLoginMovie} runs, with the OldBlood logo
+ * (oldblood/art/login-logo.png, swappable by itself) painted on top. The game's logo is hidden
  * (blanked, and painted over with the art each frame) and its animated fire is off, since the art has no braziers. The welcome screen ("Welcome to
  * RuneScape", New User / Existing User) and the first-run terms screen (Accept / Decline, Jagex's text)
  * are skipped straight to the username/password box, and the
@@ -93,15 +107,39 @@ public class OldBloodLoginPlugin extends Plugin
 	static final int TERMS_ACCEPT_Y = 310;
 	/** The world switcher button, in title-screen coordinates (bottom left). */
 	static final Rectangle WORLD_BUTTON = new Rectangle(0, 438, 150, TITLE_H - 438);
-	/** The game's logo, in title-screen coordinates: covered with the art (and its OldBlood logo) under it. */
+	/** The game's logo, in title-screen coordinates: covered with the art under it, then the OldBlood logo. */
 	static final Rectangle GAME_LOGO = new Rectangle(190, 0, 385, 166);
+
+	/** The game's login box and music button, in title-screen coordinates: they show through the moving picture. */
+	static final Rectangle LOGIN_BOX = new Rectangle(202, 170, 360, 201);
+	/** How far in the login box's rounded corners start, row by row from its top (its foot is the same upside down). */
+	private static final int[] LOGIN_BOX_CORNERS = {44, 32, 25, 20, 17, 15, 12, 11, 10, 9, 8, 6, 6, 5, 5, 4, 4, 4, 3, 3, 3};
+	static final Shape MUSIC_BUTTON = new RoundRectangle2D.Float(725, 463, 36, 36, 8, 8);
+
+	/** "Moving background": within WORLD_BUTTON, whose clicks never reach the game. */
+	static final Rectangle MOVING_TICK = new Rectangle(0, 463, 150, 36);
+	private static final String CONFIG_GROUP = "oldbloodlogin";
+	private static final String MOVING_KEY = "movingBackground";
+
+	/** The OldBlood logo is fitted in here, whatever its shape: above the login box, inside GAME_LOGO. */
+	private static final Rectangle LOGO_AREA = new Rectangle(192, 7, 380, 154);
 
 	@Inject
 	private MouseManager mouseManager;
 
+	/** The moving login screen's scenes, in playing order: the same as the browser's. login-screen.png is the first one's first picture. */
+	static final List<String> SCENES = List.of("login-willows", "login-dragons");
+
+	private final OldBloodLoginMovie movie = new OldBloodLoginMovie(TITLE_W, TITLE_H, loginBoxShape(), MUSIC_BUTTON,
+		SCENES.stream().<Supplier<InputStream>>map(name -> () -> OldBloodLoginPlugin.class.getResourceAsStream(name + ".frames"))
+			.collect(Collectors.toList()));
+
 	private BufferedImage scaledArt;
 	private BufferedImage worldButtonCover;
 	private BufferedImage logoCover;
+	private BufferedImage oldBloodLogo;
+	private BufferedImage tickOn;
+	private BufferedImage tickOff;
 	private long termsClickedAt;
 
 	private final MouseAdapter worldButtonBlocker = new MouseAdapter()
@@ -109,6 +147,12 @@ public class OldBloodLoginPlugin extends Plugin
 		@Override
 		public MouseEvent mousePressed(MouseEvent e)
 		{
+			if (onWorldButton(e) && MOVING_TICK.contains(e.getX() - titleLeft(), e.getY()))
+			{
+				boolean moving = !isMoving();
+				configManager.setConfiguration(CONFIG_GROUP, MOVING_KEY, moving);
+				clientThread.invoke(() -> moveOrStop(client.getGameState()));
+			}
 			return onWorldButton(e) ? consume(e) : e;
 		}
 
@@ -131,6 +175,9 @@ public class OldBloodLoginPlugin extends Plugin
 	@Inject
 	private ClientThread clientThread;
 
+	@Inject
+	private ConfigManager configManager;
+
 	private SpritePixels background;
 	private SpritePixels blank;
 
@@ -139,7 +186,11 @@ public class OldBloodLoginPlugin extends Plugin
 	{
 		mouseManager.registerMouseListener(0, worldButtonBlocker);
 		Hooks.oldBloodTitlePainter = this::paintTitle;
-		clientThread.invoke(this::apply);
+		clientThread.invoke(() ->
+		{
+			apply();
+			moveOrStop(client.getGameState());
+		});
 	}
 
 	@Override
@@ -147,6 +198,7 @@ public class OldBloodLoginPlugin extends Plugin
 	{
 		mouseManager.unregisterMouseListener(worldButtonBlocker);
 		Hooks.oldBloodTitlePainter = null;
+		movie.stop();
 		clientThread.invoke(() ->
 		{
 			for (int id : LOGOS)
@@ -161,6 +213,7 @@ public class OldBloodLoginPlugin extends Plugin
 	@Subscribe
 	public void onGameStateChanged(GameStateChanged event)
 	{
+		moveOrStop(event.getGameState());
 		if (event.getGameState() == GameState.STARTING || event.getGameState() == GameState.LOGIN_SCREEN)
 		{
 			apply();
@@ -178,6 +231,44 @@ public class OldBloodLoginPlugin extends Plugin
 		if (client.getGameState() == GameState.LOGIN_SCREEN && client.getLoginIndex() == WELCOME)
 		{
 			skipWelcome();
+		}
+	}
+
+	/** The login box's outline, a pixel generous. */
+	static Shape loginBoxShape()
+	{
+		Rectangle box = LOGIN_BOX;
+		Area shape = new Area();
+		int rows = LOGIN_BOX_CORNERS.length;
+		for (int i = 0; i < rows; i++)
+		{
+			int in = LOGIN_BOX_CORNERS[i] - 1;
+			shape.add(new Area(new Rectangle(box.x + in, box.y + i, box.width - 2 * in, box.height - 2 * i)));
+		}
+		return shape;
+	}
+
+	/** The player's choice on the login screen, remembered: moving scenes (the default) or their still picture. */
+	private boolean isMoving()
+	{
+		return !"false".equals(configManager.getConfiguration(CONFIG_GROUP, MOVING_KEY));
+	}
+
+	private static boolean onTitleScreen(GameState state)
+	{
+		return state == GameState.LOGIN_SCREEN || state == GameState.LOGIN_SCREEN_AUTHENTICATOR || state == GameState.LOGGING_IN;
+	}
+
+	/** The picture moves on the login screen only: entering the game stops it and frees its memory. */
+	private void moveOrStop(GameState state)
+	{
+		if (onTitleScreen(state) && isMoving())
+		{
+			movie.start();
+		}
+		else
+		{
+			movie.stop();
 		}
 	}
 
@@ -274,14 +365,13 @@ public class OldBloodLoginPlugin extends Plugin
 		return Math.max(0, (client.getCanvasWidth() - TITLE_W) / 2);
 	}
 
-	/** Each frame on the title screen: cover the world switcher button with the art under it. */
+	/** Each frame on the title screen: the moving picture, or the still art over the game's logo and world switcher button. */
 	private void paintTitle(Graphics2D g)
 	{
 		BufferedImage cover = worldButtonCover;
 		BufferedImage logo = logoCover;
 		GameState state = client.getGameState();
-		if (cover == null || logo == null || (state != GameState.LOGIN_SCREEN && state != GameState.LOGIN_SCREEN_AUTHENTICATOR
-			&& state != GameState.LOGGING_IN))
+		if (cover == null || logo == null || !onTitleScreen(state))
 		{
 			return;
 		}
@@ -291,6 +381,30 @@ public class OldBloodLoginPlugin extends Plugin
 		{
 			g.drawImage(cover, left + WORLD_BUTTON.x, WORLD_BUTTON.y, null);
 		}
+		movie.paint(g, left);
+		g.drawImage(oldBloodLogo, left + (TITLE_W - oldBloodLogo.getWidth()) / 2, LOGO_AREA.y, null);
+		if (state == GameState.LOGIN_SCREEN)
+		{
+			paintMovingTick(g, left, isMoving() ? tickOn : tickOff);
+		}
+	}
+
+	/** The "Moving background" tick, as on the browser's login screen, in the world switcher button's place. */
+	static void paintMovingTick(Graphics2D g, int left, BufferedImage tick)
+	{
+		Font font = g.getFont();
+		Color color = g.getColor();
+		int x = left + MOVING_TICK.x + 5;
+		g.drawImage(tick, x, MOVING_TICK.y + (MOVING_TICK.height - tick.getHeight()) / 2, null);
+		x += tick.getWidth() + 6;
+		int y = MOVING_TICK.y + 23;
+		g.setFont(FontManager.getRunescapeBoldFont());
+		g.setColor(Color.BLACK);
+		g.drawString("Moving background", x + 1, y + 1);
+		g.setColor(Color.YELLOW);
+		g.drawString("Moving background", x, y);
+		g.setFont(font);
+		g.setColor(color);
 	}
 
 	private void apply()
@@ -303,6 +417,9 @@ public class OldBloodLoginPlugin extends Plugin
 				scaledArt = cover(art, TITLE_W, TITLE_H);
 				logoCover = scaledArt.getSubimage(GAME_LOGO.x, GAME_LOGO.y, GAME_LOGO.width, GAME_LOGO.height);
 				worldButtonCover = scaledArt.getSubimage(WORLD_BUTTON.x, WORLD_BUTTON.y, WORLD_BUTTON.width, WORLD_BUTTON.height);
+				oldBloodLogo = fit(ImageUtil.loadImageResource(OldBloodLoginPlugin.class, "login-logo.png"), LOGO_AREA.width, LOGO_AREA.height);
+				tickOn = ImageUtil.loadImageResource(OldBloodLoginPlugin.class, "login-tick-on.png");
+				tickOff = ImageUtil.loadImageResource(OldBloodLoginPlugin.class, "login-tick-off.png");
 				background = ImageUtil.getImageSpritePixels(scaledArt, client);
 				blank = ImageUtil.getImageSpritePixels(new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB), client);
 			}
@@ -339,9 +456,22 @@ public class OldBloodLoginPlugin extends Plugin
 		}
 	}
 
+	/** The picture scaled to lie whole within w x h, unstretched. */
+	static BufferedImage fit(BufferedImage image, int w, int h)
+	{
+		double scale = Math.min(w / (double) image.getWidth(), h / (double) image.getHeight());
+		int sw = (int) Math.round(image.getWidth() * scale);
+		int sh = (int) Math.round(image.getHeight() * scale);
+		BufferedImage out = new BufferedImage(sw, sh, BufferedImage.TYPE_INT_ARGB);
+		Graphics2D g = out.createGraphics();
+		g.drawImage(new ImageIcon(image.getScaledInstance(sw, sh, Image.SCALE_AREA_AVERAGING)).getImage(), 0, 0, null);
+		g.dispose();
+		return out;
+	}
+
 	/**
 	 * The picture scaled to fill w x h without stretching: the sides are trimmed evenly, and only the
-	 * bottom (the floor) when it is too tall, so the logo at the top stays whole.
+	 * bottom (the floor) when it is too tall, so the sky behind the logo stays.
 	 */
 	static BufferedImage cover(BufferedImage art, int w, int h)
 	{
