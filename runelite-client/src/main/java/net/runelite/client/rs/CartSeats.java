@@ -30,7 +30,9 @@ import java.lang.invoke.MethodType;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Actor;
 import net.runelite.api.ActorSpotAnim;
@@ -40,6 +42,7 @@ import net.runelite.api.Perspective;
 import net.runelite.api.Player;
 import net.runelite.api.Renderable;
 import net.runelite.api.Scene;
+import net.runelite.api.WorldView;
 import net.runelite.api.coords.LocalPoint;
 
 /**
@@ -50,6 +53,9 @@ import net.runelite.api.coords.LocalPoint;
  * <p>
  * The game's classes call these methods where {@link CartPatches} points them here. For everybody who is not in a cart
  * they do what the game did.
+ * <p>
+ * The horse turns first and the cart follows it ({@link CartTrailer}); the cart and everyone in it are drawn at one and
+ * the same place and angle.
  * <p>
  * A rider is known by the idle render sequence alone: {@link #SEQ_FIRST} + 3 * seat + gait (0 stand, 1 walk, 2 run), as
  * tools/oldblood/cart/ids.json hands them out. The browser client has the same numbers in cartSeats.ts.
@@ -64,6 +70,10 @@ public final class CartSeats
 	 * horse. The driver, the seat beside them, the middle bench, the back bench.
 	 */
 	static final int[][] SEATS = {{-41, 104}, {41, 104}, {-41, 200}, {41, 200}, {-41, 300}, {41, 300}};
+	/** The spot animations on the driver that are the cart's horse, one for each gait. The next three are the cart. */
+	static final int HORSE_FIRST = 58100, HORSE_LAST = 58102;
+	/** A rider belongs to a driver no further off than this: less than a tile, so never to the next cart in a queue. */
+	private static final int SAME_PLACE = 96;
 	/** How far the cart reaches past the middle of its tile (its back wheels and tailgate), with a little to spare. */
 	static final int REACH = 480;
 	private static final long SEEN_NANOS = 1_000_000_000L;
@@ -79,6 +89,11 @@ public final class CartSeats
 	private static MethodHandle drawTemporary;
 	private static boolean seen;
 	private static long seenAt;
+	/** By driver, the carts drawn lately, and whose cart each passenger was last seen in. Empty when no cart is about. */
+	private static final Map<Actor, CartTrailer> trailers = new HashMap<>();
+	private static final Map<Actor, Actor> drivers = new HashMap<>();
+	/** The driver of the rider whose spot animations are being added to the scene, or null for anyone else's. */
+	private static Actor drawing;
 
 	private CartSeats()
 	{
@@ -89,6 +104,14 @@ public final class CartSeats
 		client = c;
 		draw = drawTemporary = null; // another client has classes of its own
 		seen = false;
+		forget();
+	}
+
+	private static void forget()
+	{
+		trailers.clear();
+		drivers.clear();
+		drawing = null;
 	}
 
 	/** The seat (0 the driver) an actor sits in, or -1 for everybody who is not in a cart. */
@@ -122,15 +145,150 @@ public final class CartSeats
 			findMethods(scene.getClass());
 		}
 		int seat = player instanceof Actor ? seatOf((Actor) player) : -1;
+		drawing = null;
 		if (seat < 0)
 		{
 			return (boolean) draw.invokeExact(scene, plane, x, y, height, radius, player, orientation, tag, moving);
 		}
 		seen = true;
 		seenAt = System.nanoTime();
+		if (seat == 0)
+		{
+			CartTrailer own = trailers.get(player);
+			if (own == null)
+			{
+				trailers.values().removeIf(CartSeats::gone);
+				drivers.values().retainAll(trailers.keySet());
+				trailers.put((Actor) player, own = trailer((Actor) player));
+			}
+			own.drawn = cycle();
+		}
+		Actor driver = driverOf((Actor) player);
+		if (driver != null)
+		{
+			CartTrailer trailer = follow(driver);
+			LocalPoint at = driver.getLocalLocation();
+			x = at.getX() + trailer.cartX();
+			y = at.getY() + trailer.cartY();
+			orientation = trailer.cartAngle();
+			drawing = driver;
+		}
 		boolean drawn = (boolean) drawTemporary.invokeExact(scene, plane, x, y, height, player, orientation, tag);
 		// Hiding other players must not leave you riding on thin air.
 		return drawn || seat == 0 && localPlayerRides();
+	}
+
+	/** Adds a player's spot animation to the scene, after {@link #drawPlayer}: a rider's where the cart is, and the horse. */
+	public static boolean drawSpot(Scene scene, int plane, int x, int y, int height, Renderable spot, int orientation,
+		long tag) throws Throwable
+	{
+		if (drawTemporary == null)
+		{
+			findMethods(scene.getClass());
+		}
+		if (drawing != null)
+		{
+			CartTrailer trailer = follow(drawing);
+			LocalPoint at = drawing.getLocalLocation();
+			int id = spot instanceof ActorSpotAnim ? ((ActorSpotAnim) spot).getId() : -1;
+			boolean horse = id >= HORSE_FIRST && id <= HORSE_LAST;
+			x = at.getX() + (horse ? 0 : trailer.cartX());
+			y = at.getY() + (horse ? 0 : trailer.cartY());
+			orientation = horse ? trailer.horseAngle() : trailer.cartAngle();
+		}
+		return (boolean) drawTemporary.invokeExact(scene, plane, x, y, height, spot, orientation, tag);
+	}
+
+	private static CartTrailer trailer(Actor driver)
+	{
+		LocalPoint at = driver.getLocalLocation();
+		return new CartTrailer(at.getX() + baseX(driver), at.getY() + baseY(driver), driver.getCurrentOrientation(), cycle());
+	}
+
+	/** A driver's trailer as it is this cycle. In the world's coordinates: the scene's own move as the map loads. */
+	private static CartTrailer follow(Actor driver)
+	{
+		LocalPoint at = driver.getLocalLocation();
+		CartTrailer trailer = trailers.get(driver);
+		trailer.follow(at.getX() + baseX(driver), at.getY() + baseY(driver), driver.getCurrentOrientation(), cycle());
+		return trailer;
+	}
+
+	/** Whether its driver is no longer in the scene: gone, or there again as a new player. */
+	private static boolean gone(CartTrailer trailer)
+	{
+		return cycle() - trailer.drawn > CartTrailer.UNSEEN / 2;
+	}
+
+	private static int cycle()
+	{
+		return client == null ? 0 : client.getGameCycle();
+	}
+
+	private static int baseX(Actor actor)
+	{
+		WorldView view = actor.getWorldView();
+		return view == null ? 0 : view.getBaseX() << 7;
+	}
+
+	private static int baseY(Actor actor)
+	{
+		WorldView view = actor.getWorldView();
+		return view == null ? 0 : view.getBaseY() << 7;
+	}
+
+	/**
+	 * Whose cart a rider is in, or null. Nothing sent says so; it is the driver on the same spot. Where two carts share
+	 * one, a passenger stays with the driver they came with, or, seen for the first time there, goes to either until
+	 * the carts part.
+	 */
+	static Actor driverOf(Actor rider)
+	{
+		int seat = seatOf(rider);
+		if (seat < 0 || trailers.isEmpty())
+		{
+			return null;
+		}
+		if (seat == 0)
+		{
+			return trailers.containsKey(rider) ? rider : null;
+		}
+		Actor known = drivers.get(rider);
+		if (known != null && apart(rider, known) <= SAME_PLACE)
+		{
+			return known;
+		}
+		Actor driver = null;
+		int nearest = SAME_PLACE + 1;
+		for (Actor other : trailers.keySet())
+		{
+			int apart = apart(rider, other);
+			if (apart < nearest || driver != null && apart == nearest && trailers.get(other).drawn > trailers.get(driver).drawn)
+			{
+				driver = other;
+				nearest = apart;
+			}
+		}
+		if (driver == null)
+		{
+			drivers.remove(rider);
+		}
+		else
+		{
+			drivers.put(rider, driver);
+		}
+		return driver;
+	}
+
+	private static int apart(Actor rider, Actor driver)
+	{
+		LocalPoint a = rider.getLocalLocation(), b = driver.getLocalLocation();
+		CartTrailer trailer = trailers.get(driver);
+		if (trailer == null || gone(trailer) || seatOf(driver) != 0 || a.getWorldView() != b.getWorldView())
+		{
+			return Integer.MAX_VALUE;
+		}
+		return Math.max(Math.abs(a.getX() - b.getX()), Math.abs(a.getY() - b.getY()));
 	}
 
 	private static boolean localPlayerRides()
@@ -151,6 +309,7 @@ public final class CartSeats
 		if (seen && System.nanoTime() - seenAt > SEEN_NANOS)
 		{
 			seen = false;
+			forget();
 		}
 		return Math.ceil(radius) + (seen ? REACH : 0);
 	}
@@ -193,6 +352,15 @@ public final class CartSeats
 		}
 		int side = SEATS[seat][0], back = SEATS[seat][1];
 		int angle = actor.getCurrentOrientation() & 2047;
+		// The trailers are the game's thread's.
+		Actor driver = client != null && client.isClientThread() ? driverOf(actor) : null;
+		if (driver != null)
+		{
+			CartTrailer trailer = follow(driver);
+			at = driver.getLocalLocation();
+			at = new LocalPoint(at.getX() + trailer.cartX(), at.getY() + trailer.cartY(), at.getWorldView());
+			angle = trailer.cartAngle();
+		}
 		int sin = Perspective.SINE[angle], cos = Perspective.COSINE[angle];
 		return new LocalPoint(at.getX() + (side * cos + back * sin >> 16), at.getY() + (back * cos - side * sin >> 16),
 			at.getWorldView());

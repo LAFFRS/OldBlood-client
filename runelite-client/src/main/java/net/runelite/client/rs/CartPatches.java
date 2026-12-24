@@ -73,6 +73,9 @@ final class CartPatches
 			"19 04 b4 =5 =6 12 =8 68 19 04 b8 call 99", "fillsTile", "(I" + ACTOR + ")Z"),
 		new Patch("mc", "cs", "(Ldf;IZI)V", 366, "b8 ?? ??", "b8 call",
 			"drawPlayer", "(" + SCENE + "IIIII" + RENDERABLE + "IJZ)Z"),
+		// The player's spot animations: a cart's horse, and the cart, face their own ways.
+		new Patch("mc", "cs", "(Ldf;IZI)V", 703, "b8 ?? ??", "b8 call",
+			"drawSpot", "(" + SCENE + "IIII" + RENDERABLE + "IJ)Z"),
 		// The software renderer's two passes draw a frame's temporary things if they are "instanceof" a spot animation.
 		new Patch("eu", "rj", "(Lfx;I)V", 1112, "c1 ?? ?? 9a", "b8 call =3", "temporary", "(Ljava/lang/Object;)Z"),
 		new Patch("eu", "ko", "(Lfx;IZ)V", 2952, "c1 ?? ?? 9a", "b8 call =3", "temporary", "(Ljava/lang/Object;)Z"),
