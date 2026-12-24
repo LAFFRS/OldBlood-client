@@ -128,7 +128,7 @@ public class OldBloodLoginPlugin extends Plugin
 	private MouseManager mouseManager;
 
 	/** The moving login screen's scenes, in playing order: the same as the browser's. login-screen.png is the first one's first picture. */
-	static final List<String> SCENES = List.of("login-willows", "login-dragons");
+	static final List<String> SCENES = List.of("login-emberfall-lagoon", "login-emberfall-cave", "login-willows", "login-dragons");
 
 	private final OldBloodLoginMovie movie = new OldBloodLoginMovie(TITLE_W, TITLE_H, loginBoxShape(), MUSIC_BUTTON,
 		SCENES.stream().<Supplier<InputStream>>map(name -> () -> OldBloodLoginPlugin.class.getResourceAsStream(name + ".frames"))
