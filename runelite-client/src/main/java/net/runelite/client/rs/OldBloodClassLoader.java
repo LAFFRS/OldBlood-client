@@ -55,9 +55,10 @@ import lombok.extern.slf4j.Slf4j;
  * that shifted value goes straight to the frame loader ({@code vq.al(II)} or RuneLite's {@code fg.xt(I)}
  * wrapper), the {@code ishr} becomes {@code iushr}: one opcode byte each, the same for every group below
  * 32768.</li>
+ * <li>all six riders of a horse and cart are drawn on their one tile, see {@link CartPatches}.</li>
  * </ul>
  * The host comes from the jav_config's codebase, which {@link ClientLoader} points at the OldBlood host.
- * Apart from the frame-group shifts, only constant-pool entries change. Every other class (RuneLite,
+ * Apart from the frame-group shifts and the cart's calls, only constant-pool entries change. Every other class (RuneLite,
  * the RuneLite API, Jagex's public interfaces) still comes from the parent loader.
  */
 @Slf4j
@@ -127,7 +128,7 @@ class OldBloodClassLoader extends ClassLoader
 				int hostsBefore = hostPatches.get();
 				int storesBefore = diskStorePatches.get();
 				int framesBefore = frameGroupPatches.get();
-				byte[] patched = patchFrameGroups(patch(original));
+				byte[] patched = CartPatches.patch(name, patchFrameGroups(patch(original)));
 				if (modulusPatches.get() != keysBefore)
 				{
 					log.info("OldBlood: login key set in client class {}", name);

@@ -93,6 +93,13 @@ Copy the jar first and the json last: the json is what tells players a new versi
   error_game_crash) the moment one played, e.g. the Chaotic and pre-EoC crossbows' attack (seq 24230,
   frame group 46965). Where that shift feeds the frame loader, `ishr` becomes `iushr` (35 sites in classes
   od, abf and nn; the log says how many in which class).
+- `client/rs/CartPatches.java`, `client/rs/CartSeats.java`: up to six players ride a horse and cart on one tile,
+  each posed into their own seat (idle sequences 50120-50137, as in the browser client's `cartSeats.ts`).
+  `CartPatches` points ten places in classes mc, eu, xy, dw and da at `CartSeats`: riders are let off the
+  one-player-a-tile rule and the five-objects-a-tile limit, keep their pose in a crowd of over 200, have names
+  and hits over their seat and are in the menu once each; zones just off the screen are drawn while a cart is
+  near. Everybody else is drawn as before. The places are checked before they are changed, and are for revision
+  243 only: after a new injected client, `CartSeatsTest` and `CartSceneTest` say which have moved.
 - `client/ui/ClientUI.java`, `client/rs/RSAppletStub.java`: if the game ever fails to start, players get an
   OldBlood error dialog instead of a silent crash.
 - `client/RuntimeConfigLoader.java`: doesn't fetch RuneLite's live runtime config. It carries Jagex outage

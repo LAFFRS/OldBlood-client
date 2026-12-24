@@ -267,6 +267,7 @@ public class ClientLoader implements Supplier<Client>
 		Class<?> clientClass = loader.loadClass(initialClass);
 
 		Client rs = (Client) clientClass.newInstance();
+		CartSeats.setClient(rs);
 		rs.setConfiguration(new RSAppletStub(config, runtimeConfigLoader));
 
 		log.info("injected-client {}, OldBlood gateway port {}", rs.getBuildID(), gateway.port);
