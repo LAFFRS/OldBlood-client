@@ -40,6 +40,9 @@ public class OldBloodLoginTickTest
 	private MouseManager mouseManager;
 	@Mock
 	@Bind
+	private net.runelite.client.input.KeyManager keyManager;
+	@Mock
+	@Bind
 	private ConfigManager configManager;
 	@Inject
 	private OldBloodLoginPlugin plugin;

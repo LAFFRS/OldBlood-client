@@ -177,7 +177,7 @@ class OldBloodLoginMovie
 			{
 				BufferedImage target = finished[turn % finished.length];
 				Graphics2D g = target.createGraphics();
-				raw = unpack(reader, packed[frame], raw);
+				raw = unpack(reader, packed[frame], raw, width, height);
 				g.drawImage(raw, 0, 0, null);
 				int fading = frame - (packed.length - FADE_FRAMES);
 				if (fading >= 0)
@@ -193,7 +193,7 @@ class OldBloodLoginMovie
 							nextPacked = packed;
 						}
 					}
-					rawNext = unpack(reader, nextPacked[fading], rawNext);
+					rawNext = unpack(reader, nextPacked[fading], rawNext, width, height);
 					g.setComposite(AlphaComposite.SrcOver.derive((fading + 1) / (FADE_FRAMES + 1f)));
 					g.drawImage(rawNext, 0, 0, null);
 					g.setComposite(AlphaComposite.SrcOver);
@@ -302,7 +302,7 @@ class OldBloodLoginMovie
 	}
 
 	/** Unpacks into the same picture each time, so the loop makes no garbage to speak of. */
-	private BufferedImage unpack(ImageReader reader, byte[] jpeg, BufferedImage reuse) throws IOException
+	static BufferedImage unpack(ImageReader reader, byte[] jpeg, BufferedImage reuse, int width, int height) throws IOException
 	{
 		try (ImageInputStream in = new javax.imageio.stream.MemoryCacheImageInputStream(new ByteArrayInputStream(jpeg)))
 		{

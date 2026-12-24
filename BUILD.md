@@ -138,7 +138,9 @@ Copy the jar first and the json last: the json is what tells players a new versi
   each scene is `oldblood/art/login-*.frames`, 8 seconds of 765x503 JPEGs at 12 a second (picture count, then
   each one's length and bytes), named in `SCENES`; a thread unpacks them and it is all freed on logging in. The
   logo is only `oldblood/art/login-logo.png`: replace that file to change it (any shape, it is fitted). The
-  "Moving background" tick at the bottom left (config `oldbloodlogin.movingBackground`) keeps the still picture. The game's logo is blanked and painted
+  "Moving background" tick at the bottom left (config `oldbloodlogin.movingBackground`) keeps the still picture. The first start of each day opens with
+  the dragon film (`OldBloodOpeningFilm.java`, `oldblood/art/opening-*`: 20 pictures a second and two sounds);
+  config `oldbloodlogin.openingFilmDay` holds the day it last played. The game's logo is blanked and painted
   over with the art each frame (`callback/Hooks.java` `oldBloodTitlePainter`), and the fire is off. The
   welcome screen (login screen 0) is skipped to the username/password box (screen 2), and the first-run
   terms screen (12) has its Accept pressed for the player. The world switcher button is painted over and
