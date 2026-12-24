@@ -121,7 +121,7 @@ public class OldBloodLoginPlugin extends Plugin
 	private static final String CONFIG_GROUP = "oldbloodlogin";
 	private static final String MOVING_KEY = "movingBackground";
 
-	/** The OldBlood logo is fitted in here, whatever its shape: above the login box, inside GAME_LOGO. */
+	/** The OldBlood logo is fitted in the middle of here, whatever its shape: above the login box, inside GAME_LOGO. */
 	private static final Rectangle LOGO_AREA = new Rectangle(192, 7, 380, 154);
 
 	@Inject
@@ -382,7 +382,7 @@ public class OldBloodLoginPlugin extends Plugin
 			g.drawImage(cover, left + WORLD_BUTTON.x, WORLD_BUTTON.y, null);
 		}
 		movie.paint(g, left);
-		g.drawImage(oldBloodLogo, left + (TITLE_W - oldBloodLogo.getWidth()) / 2, LOGO_AREA.y, null);
+		g.drawImage(oldBloodLogo, left + (TITLE_W - oldBloodLogo.getWidth()) / 2, LOGO_AREA.y + (LOGO_AREA.height - oldBloodLogo.getHeight()) / 2, null);
 		if (state == GameState.LOGIN_SCREEN)
 		{
 			paintMovingTick(g, left, isMoving() ? tickOn : tickOff);
