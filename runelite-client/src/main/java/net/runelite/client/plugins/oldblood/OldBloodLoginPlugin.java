@@ -53,7 +53,7 @@ import net.runelite.client.util.ImageUtil;
 /**
  * The OldBlood login screen: the game's own title screen and login box, on the OldBlood art
  * (oldblood/art/login-screen.png, which has the OldBlood logo in it). The game's logo is hidden
- * (blanked, and painted over with the art each frame) and its animated fire is off, since the art has its own. The welcome screen ("Welcome to
+ * (blanked, and painted over with the art each frame) and its animated fire is off, since the art has no braziers. The welcome screen ("Welcome to
  * RuneScape", New User / Existing User) and the first-run terms screen (Accept / Decline, Jagex's text)
  * are skipped straight to the username/password box, and the
  * world switcher button is painted over and can't be clicked: OldBlood has one world. Always on (hidden).
