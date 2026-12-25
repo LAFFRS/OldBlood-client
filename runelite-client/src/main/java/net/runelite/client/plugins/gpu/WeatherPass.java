@@ -35,7 +35,7 @@ import static org.lwjgl.opengl.GL33C.*;
  * Draws Real Weather in the GPU plugin's scene (realweather.WeatherParticles and WeatherFrame): rain
  * streaks, snow, splashes and hail as instanced quads after the 718 particles, depth tested without writing
  * depth; then the weather's light over the whole viewport (night, dusk, cloud and storm shade, the wet look,
- * multiplied in) and a lightning flash (added). Follows ParticlePass718. Nothing is made until there is
+ * multiplied in) and a lightning flash (added). Nothing is made until there is
  * weather to draw.
  */
 @Slf4j

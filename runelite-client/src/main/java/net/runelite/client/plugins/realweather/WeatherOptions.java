@@ -57,22 +57,33 @@ public final class WeatherOptions
 		this.nightBrightness = Math.max(0.3, Math.min(1, nightBrightness));
 		this.wetSurfaces = wetSurfaces;
 		this.fog = fog;
-		this.fogAmount = Math.max(0, Math.min(2, fogAmount));
+		this.fogAmount = Math.max(MIN_FOG_AMOUNT, Math.min(2, fogAmount));
 		this.lightning = lightning;
 		this.reducedEffects = reducedEffects;
 		this.quality = quality != null ? quality : RealWeatherConfig.Quality.MEDIUM;
 		this.weatherAudio = weatherAudio;
 	}
 
+	/** Day and night lighting is always on, at this night brightness: no day/night settings (owner 2026-12-23). */
+	public static final double NIGHT_BRIGHTNESS = 0.65;
+
+	/** The thinnest the distance fog slider goes: above zero, so it never switches the fog off. */
+	public static final double MIN_FOG_AMOUNT = 0.1;
+
+	/**
+	 * Owner 2026-12-23: a player adjusts how the weather looks but never turns any of it on or off. Weather, wet
+	 * surfaces, distance fog, lightning and weather sounds are always on and Reduced effects always off, whatever
+	 * was saved; only the fog density and Weather detail come from the config.
+	 */
 	public static WeatherOptions from(RealWeatherConfig c)
 	{
-		return new WeatherOptions(c.weather(), c.lighting(), c.nightBrightness() / 100.0, c.wetSurfaces(), c.fog(),
-			c.fogAmount() / 100.0, c.lightning(), c.reducedEffects(), c.quality(), c.weatherAudio());
+		return new WeatherOptions(true, true, NIGHT_BRIGHTNESS, true, true,
+			c.fogAmount() / 100.0, true, false, c.quality(), true);
 	}
 
 	/** The defaults (the browser's): for tests. */
 	public static WeatherOptions defaults()
 	{
-		return new WeatherOptions(true, true, 0.65, true, true, 1, true, false, RealWeatherConfig.Quality.MEDIUM, true);
+		return new WeatherOptions(true, true, NIGHT_BRIGHTNESS, true, true, 1, true, false, RealWeatherConfig.Quality.MEDIUM, true);
 	}
 }

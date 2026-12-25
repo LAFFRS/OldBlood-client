@@ -76,7 +76,6 @@ import net.runelite.client.plugins.PluginInstantiationException;
 import net.runelite.client.plugins.PluginManager;
 import net.runelite.client.plugins.gpu.config.AntiAliasingMode;
 import net.runelite.client.plugins.gpu.config.UIScalingMode;
-import net.runelite.client.plugins.gpu.particles.ParticleTracker718;
 import net.runelite.client.plugins.realweather.WeatherFrame;
 import net.runelite.client.plugins.realweather.WeatherParticles;
 import net.runelite.client.plugins.realweather.WeatherState;
@@ -143,13 +142,8 @@ public class GpuPlugin extends Plugin implements DrawCallbacks
 	@Inject
 	private ConfigManager configManager;
 
-	/** OldBlood's "718 particles" option (OldBloodConfig, group "oldblood"); read here so the GPU plugin needs nothing else. */
-	static final String PARTICLES_GROUP = "oldblood";
-	static final String PARTICLES_KEY = "particles718";
-	private volatile boolean particles718;
-	private ParticleTracker718 particleTracker;
-	private ParticlePass718 particlePass;
-	private int particleCount;
+	// OldBlood: no 718 particles here; they are drawn only by OldBlood HD, from the client's ParticleTracker718
+	// (owner 2026-12-23). The split projection below is Real Weather's.
 	private final float[] particleView = new float[16];
 	private final float[] particleProj = new float[16];
 
@@ -307,7 +301,6 @@ public class GpuPlugin extends Plugin implements DrawCallbacks
 	@Override
 	protected void startUp()
 	{
-		particles718 = readParticles718();
 		root = new SceneContext(NUM_ZONES, NUM_ZONES);
 		subs = new SceneContext[MAX_WORLDVIEWS];
 		int numThreads = config.numThreads();
@@ -489,14 +482,6 @@ public class GpuPlugin extends Plugin implements DrawCallbacks
 
 				root.free();
 
-				if (particlePass != null)
-				{
-					particlePass.free();
-					particlePass = null;
-				}
-				particleTracker = null;
-				particleCount = 0;
-
 				if (weatherPass != null)
 				{
 					weatherPass.free();
@@ -538,32 +523,9 @@ public class GpuPlugin extends Plugin implements DrawCallbacks
 		return configManager.getConfig(GpuPluginConfig.class);
 	}
 
-	/** The "718 particles" option; on unless turned off (OldBloodConfig's default). */
-	private boolean readParticles718()
-	{
-		String v = configManager.getConfiguration(PARTICLES_GROUP, PARTICLES_KEY);
-		return v == null || Boolean.parseBoolean(v);
-	}
-
 	@Subscribe
 	public void onConfigChanged(ConfigChanged configChanged)
 	{
-		if (configChanged.getGroup().equals(PARTICLES_GROUP) && configChanged.getKey().equals(PARTICLES_KEY))
-		{
-			particles718 = readParticles718();
-			if (!particles718)
-			{
-				clientThread.invokeLater(() ->
-				{
-					if (particleTracker != null)
-					{
-						particleTracker.clear();
-					}
-					particleCount = 0;
-				});
-			}
-			return;
-		}
 		if (configChanged.getGroup().equals(GpuPluginConfig.GROUP))
 		{
 			if (configChanged.getKey().equals("unlockFps")
@@ -1088,9 +1050,9 @@ public class GpuPlugin extends Plugin implements DrawCallbacks
 		Mat4.mul(projectionMatrix, Mat4.translate(-cameraX, -cameraY, -cameraZ));
 		glUniformMatrix4fv(uniWorldProj, false, projectionMatrix);
 
-		if (particles718 || weatherFrame != null)
+		if (weatherFrame != null)
 		{
-			// the same world projection split in two, so particles can face the camera in view space
+			// the same world projection split in two, so rain and snow can face the camera in view space
 			float[] proj = Mat4.scale(client.getScale(), client.getScale(), 1);
 			Mat4.mul(proj, Mat4.projection(viewportWidth, viewportHeight, 50));
 			float[] view = Mat4.rotateX(cameraPitch);
@@ -1160,7 +1122,6 @@ public class GpuPlugin extends Plugin implements DrawCallbacks
 	{
 		if (scene.getWorldViewId() == WorldView.TOPLEVEL)
 		{
-			drawParticles718();
 			drawWeather();
 			postDrawToplevel();
 		}
@@ -1169,21 +1130,6 @@ public class GpuPlugin extends Plugin implements DrawCallbacks
 			glUniform4i(uniEntityTint, 0, 0, 0, 0);
 			glUniformMatrix4fv(uniEntityProj, false, IDENTITY);
 		}
-	}
-
-	/** The 718 particles, after everything else in the scene (transparent geometry included). */
-	private void drawParticles718()
-	{
-		if (!particles718 || particleCount <= 0 || particleTracker == null)
-		{
-			return;
-		}
-		if (particlePass == null)
-		{
-			particlePass = new ParticlePass718();
-		}
-		particlePass.draw(particleTracker.scene().data, particleCount, particleTracker.scene().textures, particleView, particleProj, glProgram);
-		checkGLErrors();
 	}
 
 	/** Real Weather: rain, snow and hail, then the weather's light over the scene. */
@@ -1282,35 +1228,6 @@ public class GpuPlugin extends Plugin implements DrawCallbacks
 		if (lwjglInitted)
 		{
 			updateWeather();
-		}
-		if (!particles718 || !lwjglInitted)
-		{
-			return;
-		}
-		if (client.getGameState() != GameState.LOGGED_IN)
-		{
-			// a new map moves the scene's origin: what was in the air would land in the wrong place
-			if (particleTracker != null && particleCount > 0)
-			{
-				particleTracker.clear();
-				particleCount = 0;
-			}
-			return;
-		}
-		if (particleTracker == null)
-		{
-			particleTracker = new ParticleTracker718(client);
-		}
-		try
-		{
-			particleCount = particleTracker.update(System.currentTimeMillis());
-		}
-		catch (RuntimeException e)
-		{
-			// an effect must never break a frame: drop them all and carry on
-			log.warn("718 particles failed, clearing them", e);
-			particleTracker.clear();
-			particleCount = 0;
 		}
 	}
 

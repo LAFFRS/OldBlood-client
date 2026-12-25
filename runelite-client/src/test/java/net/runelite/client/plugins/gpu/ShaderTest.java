@@ -75,7 +75,6 @@ public class ShaderTest
 		Shader[] shaders = {
 			GpuPlugin.PROGRAM,
 			GpuPlugin.UI_PROGRAM,
-			ParticlePass718.PROGRAM,
 			WeatherPass.PROGRAM,
 		};
 

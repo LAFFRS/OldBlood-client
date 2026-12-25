@@ -311,6 +311,11 @@ class PluginListPanel extends PluginPanel
 
 	void stopPlugin(Plugin plugin)
 	{
+		net.runelite.client.plugins.PluginDescriptor descriptor = plugin.getClass().getAnnotation(net.runelite.client.plugins.PluginDescriptor.class);
+		if (descriptor != null && descriptor.alwaysOn())
+		{
+			return; // OldBlood: an always-on plugin can't be switched off
+		}
 		pluginManager.setPluginEnabled(plugin, false);
 
 		try

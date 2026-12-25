@@ -57,6 +57,64 @@ bash oldblood/publish.sh            # copies everything into server/data/client-
   the client with the bundled Java. Built with jlink and jpackage, no WiX, so it is a zip rather than an installer.
   `publish.sh` copies it into client-files when the build made one; the VPS builds it after every client build.
 
+## Standard Client or Custom Client (the launcher's box)
+
+After its own update check, and before it downloads the client, the launcher asks in its window which client
+to start: **Standard Client** (this one) or **Custom Client (Alpha Release)**, OldBlood's optional 3D client
+for 64-bit Windows. "Remember my choice" keeps the answer in `.oldblood/launcher.properties` (`client=standard`
+or `client=custom`); the box is then skipped. "Change client" in the launcher's window or starting with
+`--choose` brings the box back. On anything but 64-bit Windows the Custom button is greyed ("Windows only").
+
+- "Change client" is there for as long as a remembered choice is being followed: the checks, the Standard
+  client's download and the wait until the game's window appears. A press forgets the remembered choice.
+  Before the Standard client's program has been started, the box comes up at once (a running download is
+  stopped; what was already downloaded is kept). After that it says "You will be asked next time"
+  (`ChangeClient`).
+- A press stops a game file's download within a few milliseconds, however slow or silent the server is:
+  the request runs on a thread of its own and is simply left behind (`Download`). Nothing is closed from
+  another thread; doing that while the server's answer arrived made the JDK throw a NullPointerException
+  and ended the launcher with "OldBlood could not start". The first request of all ("Checking for
+  updates...", up to ten seconds when the server does not answer) is not cut short: the box needs its answer.
+- The way back from a remembered Custom client: before it is started the window says "Starting the Custom
+  Client..." for four seconds with "Change client" as a big button in the middle
+  (`ClientChoice.CUSTOM_WAIT_MILLIS`, `Launcher.customWait`). And the choice is forgotten, so the next start
+  asks again, when the Custom client does not start (not there, fails its check, closes at once) or its
+  `OldBlood.exe` ends with an error within twenty seconds of its start (`ClientChoice.CUSTOM_WATCH_MILLIS`;
+  the launcher stays on without a window for that long). Ending with code 0 does not count: `OldBlood.exe`
+  ends by itself about twelve seconds after it has opened the game, and at once when it hands over to a
+  newer `OldBlood.exe`.
+- `--standard` answers "Standard Client" for one start: no box, nothing remembered or forgotten. For scripts
+  and tests. `--choose` and `--standard` are never given to the client, and never to another launcher as
+  arguments: when a launcher hands over to the server's launcher (which may be an older one, after a
+  rollback) they travel as `-Doldblood.choose=true` / `-Doldblood.standard=true`, which an older launcher and
+  the client ignore (`LauncherArgs`).
+- Closing the box with the X closes the launcher; nothing is started (the owner's decision). That is one
+  line: `ClientChoice.CLOSING_THE_BOX_STARTS_STANDARD` (true = start the Standard client instead). While
+  the Custom client is being fetched, closing the window stops the fetch and closes the launcher too.
+- The whole choosing step runs inside `ClientChoice.safely`: whatever it throws is logged in
+  `.oldblood/launcher.log` and the Standard client starts as if the box did not exist.
+
+- `ClientChoice`: the deciding and the settings file, no windows. `ChooserPanel`: the box. `CustomClient`:
+  getting the Custom client's own small launcher, `OldBlood.exe`, into `.oldblood/custom` and starting it; from
+  there that program fetches and updates the game itself (in `%LOCALAPPDATA%\OldBloodGodot`).
+- A file is only started after a check: its SHA-256 is the one pinned in `CustomClient.LAUNCHER_SHA256`, or the
+  one named in the Custom client's file list (`list.txt` + `list.sig`), which must be signed with the release key
+  whose public half is `CustomClient.KEY_MODULUS`. The second way keeps things working when `OldBlood.exe` has
+  replaced itself with a newer one, or a newer one is put up before this launcher is rebuilt. When the Custom
+  client's `OldBlood.exe` is rebuilt, update the pinned SHA-256 anyway; when its release key changes, the key
+  here must change with it or no download passes.
+- Anything going wrong (no internet, a file that fails the check, a start that fails, a fetch that takes
+  longer than `CustomClient.MOST_WAIT_MILLIS`, one minute) is one line in the box, and the player can pick
+  the Standard client. What `OldBlood.exe` prints when started goes to `.oldblood/custom-start.log`.
+- Where `OldBlood.exe` is downloaded from is `oldblood.customUrl` in `oldblood.properties`, bundled into
+  the launcher (the owner's decision: the address is in this repo so the Custom button works everywhere).
+  What is fetched from there is only ever run after the check above. `-Doldblood.customUrl=...` overrides
+  it for a test; `"custom": {"url": ...}` in the server's bootstrap.json is used when the setting is empty.
+- Tests: `gradle --offline :launcher:test`. They never open a window; the box and the progress view with
+  "Change client" are painted into `oldblood-launcher/build/chooser/*.png` to look at. In tests the
+  launcher's folder is `build/test-home`, never the real `.oldblood`. `DownloadTest` runs a small server on
+  this PC (127.0.0.1 only) and presses "Change client" 360 times around the moment its answer arrives.
+
 ## OldBlood HD files
 
 The HD plugin is built separately (117 HD plus OldBlood's trees and grass; see `D:\OldBlood-117HD`,

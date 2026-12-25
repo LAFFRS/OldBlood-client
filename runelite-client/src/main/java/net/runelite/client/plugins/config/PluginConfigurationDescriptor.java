@@ -83,6 +83,17 @@ class PluginConfigurationDescriptor
 		return menuItem;
 	}
 
+	/** OldBlood: an always-on plugin ({@link net.runelite.client.plugins.PluginDescriptor#alwaysOn()}) has no on/off switch. */
+	boolean isAlwaysOn()
+	{
+		if (plugin == null)
+		{
+			return false;
+		}
+		net.runelite.client.plugins.PluginDescriptor descriptor = plugin.getClass().getAnnotation(net.runelite.client.plugins.PluginDescriptor.class);
+		return descriptor != null && descriptor.alwaysOn();
+	}
+
 	@Nullable
 	String getInternalPluginHubName()
 	{

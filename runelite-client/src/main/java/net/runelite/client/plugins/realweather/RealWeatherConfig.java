@@ -45,10 +45,14 @@ public interface RealWeatherConfig extends Config
 {
 	String GROUP = "realweather";
 
-	/** Settings that once let a player pick the weather, wind or day length; cleared on start, never read. */
+	/**
+	 * Settings that once let a player pick the weather, wind or day length, or switch weather or a weather effect
+	 * off (owner 2026-12-23: adjust the look, never turn anything on or off); cleared on start, never read.
+	 */
 	String[] REMOVED_KEYS = {
 		"previewWeather", "dayNightCycleMinutes", "windDirection", "weatherTransitionSeconds",
 		"regionalLogic", "extremeWeather", "hailstorms", "sunShowers",
+		"weather", "wetSurfaces", "fog", "lightning", "reducedEffects", "weatherAudio",
 	};
 
 	enum Quality
@@ -72,14 +76,13 @@ public interface RealWeatherConfig extends Config
 		}
 	}
 
-	@ConfigSection(name = "Day and night", description = "The day and night cycle, the same for every player", position = 10)
-	String clock = "clock";
-
 	@ConfigSection(name = "Weather effects", description = "What the weather draws", position = 20)
 	String effects = "effects";
 
-	@ConfigItem(keyName = "lighting", name = "Day and night lighting", section = clock, position = 1,
-		description = "Dim the world at night and tint dawn and dusk. The cycle is the same for every player.")
+	// OldBlood (owner 2026-12-23): no day/night settings. Hidden and never read: the world always dims at night on the
+	// shared cycle at the default night brightness (WeatherOptions.from), the same as the browser client.
+	@ConfigItem(keyName = "lighting", name = "Day and night lighting", position = 1, hidden = true,
+		description = "Not a choice: the world dims at night on the shared cycle, the same for every player.")
 	default boolean lighting()
 	{
 		return true;
@@ -87,68 +90,28 @@ public interface RealWeatherConfig extends Config
 
 	@Range(min = 30, max = 100)
 	@Units(Units.PERCENT)
-	@ConfigItem(keyName = "nightBrightness", name = "Night brightness", section = clock, position = 2,
-		description = "How bright the darkest hour of the night is.")
+	@ConfigItem(keyName = "nightBrightness", name = "Night brightness", position = 2, hidden = true,
+		description = "Not a choice: the darkest hour of the night is the same for every player.")
 	default int nightBrightness()
 	{
 		return 65;
 	}
 
-	@ConfigItem(keyName = "weather", name = "Weather effects", section = effects, position = 1,
-		description = "Rain, snow, hail, fog and storm light.")
-	default boolean weather()
-	{
-		return true;
-	}
-
-	@ConfigItem(keyName = "wetSurfaces", name = "Wet surfaces", section = effects, position = 2,
-		description = "The world looks darker and wetter while it rains and dries afterwards.")
-	default boolean wetSurfaces()
-	{
-		return true;
-	}
-
-	@ConfigItem(keyName = "fog", name = "Distance fog", section = effects, position = 3,
-		description = "Fog and rain haze close in the distance.")
-	default boolean fog()
-	{
-		return true;
-	}
-
-	@Range(min = 0, max = 200)
+	// OldBlood (owner 2026-12-23): no on/off ticks. Weather, wet surfaces, distance fog, lightning and weather sounds
+	// are always on and Reduced effects always off (WeatherOptions.from); only these adjust the look.
+	@Range(min = 10, max = 200)
 	@Units(Units.PERCENT)
 	@ConfigItem(keyName = "fogAmount", name = "Distance fog density", section = effects, position = 4,
-		description = "How thick the weather's distance fog is.")
+		description = "How thick the weather's distance fog is. The fog itself always shows.")
 	default int fogAmount()
 	{
 		return 100;
 	}
 
-	@ConfigItem(keyName = "lightning", name = "Lightning flashes", section = effects, position = 5,
-		description = "Let lightning brighten the landscape during storms.")
-	default boolean lightning()
-	{
-		return true;
-	}
-
-	@ConfigItem(keyName = "reducedEffects", name = "Reduced effects", section = effects, position = 6,
-		description = "Less rain, snow and fog. No lightning flashes.")
-	default boolean reducedEffects()
-	{
-		return false;
-	}
-
 	@ConfigItem(keyName = "quality", name = "Weather detail", section = effects, position = 7,
-		description = "How many drops and flakes fall.")
+		description = "How many drops and flakes fall. Thins the weather, never removes it.")
 	default Quality quality()
 	{
 		return Quality.MEDIUM;
-	}
-
-	@ConfigItem(keyName = "weatherAudio", name = "Weather sounds", section = effects, position = 8,
-		description = "Rain, wind and thunder at the game's area-sound volume.")
-	default boolean weatherAudio()
-	{
-		return true;
 	}
 }

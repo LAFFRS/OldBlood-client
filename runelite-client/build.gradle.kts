@@ -228,7 +228,7 @@ val oldbloodClientFiles = tasks.register("oldbloodClientFiles") {
             "  \"version\": \"${project.version}\",\n" +
             "  \"built\": \"$built\",\n" +
             "  \"mainClass\": \"net.runelite.client.RuneLite\",\n" +
-            "  \"jvmArgs\": [\"-Xmx768m\", \"-Xss2m\", \"-XX:CompileThreshold=1500\", \"-Dsun.java2d.noddraw=true\"],\n" +
+            "  \"jvmArgs\": [\"-Xmx2048m\", \"-Xss2m\", \"-XX:CompileThreshold=1500\", \"-Dsun.java2d.noddraw=true\"],\n" +
             "  \"clientArgs\": [],\n" +
             "  \"launcher\": ${launcherInfo.readText().trim()},\n" +
             "  \"artifacts\": [\n$artifacts\n  ]\n" +

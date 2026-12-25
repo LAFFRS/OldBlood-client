@@ -33,7 +33,20 @@ plugins {
 // The launcher's own version: shown to players and written into bootstrap.json's "launcher" entry.
 // Launchers update themselves whenever the published OldBlood.jar differs from theirs (by SHA-256), so
 // bumping this is for people, not for the update check.
-val launcherVersion = "1.2"
+val launcherVersion = "1.3"
+
+// Tests only; OldBlood.jar itself still has no dependencies.
+dependencies {
+    testImplementation(libs.junit)
+}
+
+tasks.test {
+    // no window is ever opened: the choosing box is painted into a picture (build/chooser/*.png)
+    systemProperty("java.awt.headless", "true")
+    // the launcher's folder in tests: never the player's real .oldblood
+    systemProperty("oldblood.home", layout.buildDirectory.dir("test-home").get().asFile.path)
+    systemProperty("oldblood.chooser.pictures", layout.buildDirectory.dir("chooser").get().asFile.path)
+}
 
 tasks.processResources {
     from(rootProject.file("oldblood.properties"))
