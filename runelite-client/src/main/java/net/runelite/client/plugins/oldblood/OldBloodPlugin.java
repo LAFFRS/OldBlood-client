@@ -140,6 +140,7 @@ public class OldBloodPlugin extends Plugin
 
 	private final OldHitOverlay hitOverlay = new OldHitOverlay();
 	private final ShopLabelOverlay shopLabelOverlay = new ShopLabelOverlay();
+	private final OwnChatCopy ownChatCopy = new OwnChatCopy();
 	private boolean hintShown;
 	private boolean barsOn;
 	private boolean orbX10;
@@ -300,6 +301,7 @@ public class OldBloodPlugin extends Plugin
 		{
 			hitOverlay.clear();
 			shopLabelOverlay.clear();
+			ownChatCopy.clear();
 		}
 		else if (!hintShown)
 		{
@@ -326,6 +328,7 @@ public class OldBloodPlugin extends Plugin
 	 * On a world with voice chat the server sends this login's voice key as a game message: it is
 	 * kept for OldBlood Voice (which may be switched on later) and taken out of the chatbox here,
 	 * in the plugin that is always on, so nobody sees it whether they use voice or not.
+	 * The plain copy of an own public line with OldBlood's chat icons (OwnChatCopy) is taken out too.
 	 */
 	@Subscribe
 	public void onChatMessage(ChatMessage event)
@@ -334,6 +337,12 @@ public class OldBloodPlugin extends Plugin
 		{
 			if (event.getType() != ChatMessageType.GAMEMESSAGE)
 			{
+				Player self = client.getLocalPlayer();
+				if (self != null && ownChatCopy.offer(event.getType(), event.getName(), event.getMessage(),
+					self.getName(), client.getGameCycle()))
+				{
+					hideChatLine(event);
+				}
 				return;
 			}
 			ServerWeather weather = ServerWeather.fromMessage(event.getMessage(), System.currentTimeMillis());
@@ -354,16 +363,21 @@ public class OldBloodPlugin extends Plugin
 			{
 				voiceKeys.set(key);
 			}
-			ChatLineBuffer buffer = client.getChatLineMap().get(ChatMessageType.GAMEMESSAGE.getType());
-			if (buffer != null)
-			{
-				buffer.removeMessageNode(event.getMessageNode());
-				client.refreshChat();
-			}
+			hideChatLine(event);
 		}
 		catch (RuntimeException | LinkageError e)
 		{
 			log.warn("OldBlood: {} failed", "onChatMessage", e); // never let a display option break the game
+		}
+	}
+
+	private void hideChatLine(ChatMessage event)
+	{
+		ChatLineBuffer buffer = client.getChatLineMap().get(event.getType().getType());
+		if (buffer != null)
+		{
+			buffer.removeMessageNode(event.getMessageNode());
+			client.refreshChat();
 		}
 	}
 
