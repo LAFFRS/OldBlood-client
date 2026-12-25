@@ -62,6 +62,7 @@ import net.runelite.client.input.KeyListener;
 import net.runelite.client.input.KeyManager;
 import net.runelite.client.input.MouseAdapter;
 import net.runelite.client.input.MouseManager;
+import net.runelite.client.oldblood.LoadingScene;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 import net.runelite.client.ui.FontManager;
@@ -145,6 +146,13 @@ public class OldBloodLoginPlugin extends Plugin
 	private final OldBloodLoginMovie movie = new OldBloodLoginMovie(TITLE_W, TITLE_H, loginBoxShape(), MUSIC_BUTTON,
 		SCENES.stream().<Supplier<InputStream>>map(name -> () -> OldBloodLoginPlugin.class.getResourceAsStream(name + ".frames"))
 			.collect(Collectors.toList()));
+
+	/** A login that is loaded at once shows no loading screen. */
+	private static final long LOADING_WAIT_MS = 500;
+	private GameState lastState;
+	/** Since when the world is loading after a login, or 0. */
+	private volatile long worldLoadingSince;
+	private volatile LoadingScene loadingScene;
 
 	private volatile OldBloodOpeningFilm film;
 	/** Once a start: logging out doesn't show it again. */
@@ -261,6 +269,7 @@ public class OldBloodLoginPlugin extends Plugin
 		Hooks.oldBloodTitlePainter = null;
 		movie.stop();
 		stopFilm();
+		stopLoadingScene();
 		clientThread.invoke(() ->
 		{
 			for (int id : LOGOS)
@@ -276,6 +285,15 @@ public class OldBloodLoginPlugin extends Plugin
 	public void onGameStateChanged(GameStateChanged event)
 	{
 		moveOrStop(event.getGameState());
+		if (event.getGameState() != GameState.LOADING)
+		{
+			stopLoadingScene();
+		}
+		else if (onTitleScreen(lastState))
+		{
+			worldLoadingSince = System.currentTimeMillis();
+		}
+		lastState = event.getGameState();
 		if (event.getGameState() == GameState.STARTING || event.getGameState() == GameState.LOGIN_SCREEN)
 		{
 			apply();
@@ -316,7 +334,7 @@ public class OldBloodLoginPlugin extends Plugin
 		return !"false".equals(configManager.getConfiguration(CONFIG_GROUP, MOVING_KEY));
 	}
 
-	private static boolean onTitleScreen(GameState state)
+	static boolean onTitleScreen(GameState state)
 	{
 		return state == GameState.LOGIN_SCREEN || state == GameState.LOGIN_SCREEN_AUTHENTICATOR || state == GameState.LOGGING_IN;
 	}
@@ -485,9 +503,46 @@ public class OldBloodLoginPlugin extends Plugin
 		return Math.max(0, (client.getCanvasWidth() - TITLE_W) / 2);
 	}
 
+	private void stopLoadingScene()
+	{
+		worldLoadingSince = 0;
+		LoadingScene scene = loadingScene;
+		loadingScene = null;
+		if (scene != null)
+		{
+			scene.close();
+		}
+	}
+
+	/**
+	 * After a login the game first fetches the files of the place it puts the player in: a moment, but many seconds on
+	 * a PC's first visit. It leaves the login box standing at "Connecting to server..." for as long, as if it were
+	 * stuck, so the loading screen covers it.
+	 */
+	private boolean paintLoading(Graphics2D g)
+	{
+		long since = worldLoadingSince;
+		if (since == 0 || client.getGameState() != GameState.LOADING || System.currentTimeMillis() - since < LOADING_WAIT_MS)
+		{
+			return false;
+		}
+		LoadingScene scene = loadingScene;
+		if (scene == null)
+		{
+			scene = loadingScene = new LoadingScene();
+		}
+		scene.paint(g, client.getCanvasWidth(), client.getCanvasHeight(), "Loading the world",
+			"The first visit takes a little longer", -1);
+		return true;
+	}
+
 	/** Each frame on the title screen: the moving picture, or the still art over the game's logo and world switcher button. */
 	private void paintTitle(Graphics2D g)
 	{
+		if (paintLoading(g))
+		{
+			return;
+		}
 		BufferedImage cover = worldButtonCover;
 		BufferedImage logo = logoCover;
 		GameState state = client.getGameState();

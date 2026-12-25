@@ -24,40 +24,32 @@
  */
 package net.runelite.client.ui;
 
-import java.awt.Color;
-import java.awt.Container;
-import java.awt.Font;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
-import java.awt.image.BufferedImage;
 import java.lang.reflect.InvocationTargetException;
 import java.util.Arrays;
 import javax.annotation.Nullable;
-import javax.swing.ImageIcon;
+import javax.swing.JComponent;
 import javax.swing.JFrame;
-import javax.swing.JLabel;
-import javax.swing.JProgressBar;
-import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import javax.swing.UIManager;
-import javax.swing.border.EmptyBorder;
-import javax.swing.plaf.basic.BasicProgressBarUI;
 import lombok.extern.slf4j.Slf4j;
+import net.runelite.client.oldblood.LoadingScene;
 import net.runelite.client.ui.laf.RuneLiteLAF;
-import net.runelite.client.util.ImageUtil;
 
+/** OldBlood: the loading window, a {@link LoadingScene} with the start's progress. */
 @Slf4j
 public class SplashScreen extends JFrame implements ActionListener
 {
-	private static final int WIDTH = 200;
-	private static final int PAD = 10;
+	private static final int WIDTH = 640;
+	private static final int HEIGHT = 360;
 
 	private static SplashScreen INSTANCE;
 
-	private final JLabel action = new JLabel("Loading");
-	private final JProgressBar progress = new JProgressBar();
-	private final JLabel subAction = new JLabel();
+	private final LoadingScene scene = new LoadingScene();
 	private final Timer timer;
 
 	private volatile double overallProgress = 0;
@@ -72,59 +64,24 @@ public class SplashScreen extends JFrame implements ActionListener
 		setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
 		setUndecorated(true);
 		setIconImages(Arrays.asList(ClientUI.ICON_128, ClientUI.ICON_16));
-		setLayout(null);
-		Container pane = getContentPane();
-		pane.setBackground(ColorScheme.DARKER_GRAY_COLOR);
-
-		Font font = new Font(Font.DIALOG, Font.PLAIN, 12);
-
-		BufferedImage logo = ImageUtil.loadImageResource(SplashScreen.class, "runelite_splash.png");
-		JLabel logoLabel = new JLabel(new ImageIcon(logo));
-		pane.add(logoLabel);
-		logoLabel.setBounds(0, 0, WIDTH, WIDTH);
-
-		int y = WIDTH;
-
-		pane.add(action);
-		action.setForeground(Color.WHITE);
-		action.setBounds(0, y, WIDTH, 16);
-		action.setHorizontalAlignment(SwingConstants.CENTER);
-		action.setFont(font);
-		y += action.getHeight() + PAD;
-
-		pane.add(progress);
-		progress.setForeground(ColorScheme.BRAND_ORANGE);
-		progress.setBackground(ColorScheme.BRAND_ORANGE.darker().darker());
-		progress.setBorder(new EmptyBorder(0, 0, 0, 0));
-		progress.setBounds(0, y, WIDTH, 14);
-		progress.setFont(font);
-		progress.setUI(new BasicProgressBarUI()
+		setContentPane(new JComponent()
 		{
 			@Override
-			protected Color getSelectionBackground()
+			protected void paintComponent(Graphics g)
 			{
-				return Color.BLACK;
-			}
-
-			@Override
-			protected Color getSelectionForeground()
-			{
-				return Color.BLACK;
+				String sub = subActionText;
+				double done = Math.max(0, Math.min(1, overallProgress));
+				String counted = progressText;
+				scene.paint((Graphics2D) g, getWidth(), getHeight(),
+					(sub == null || sub.isEmpty() ? actionText : sub) + (counted == null ? "" : "  " + counted),
+					Math.round(done * 100) + "%", done);
 			}
 		});
-		y += 12 + PAD;
 
-		pane.add(subAction);
-		subAction.setForeground(Color.LIGHT_GRAY);
-		subAction.setBounds(0, y, WIDTH, 16);
-		subAction.setHorizontalAlignment(SwingConstants.CENTER);
-		subAction.setFont(font);
-		y += subAction.getHeight() + PAD;
-
-		setSize(WIDTH, y);
+		setSize(WIDTH, HEIGHT);
 		setLocationRelativeTo(null);
 
-		timer = new Timer(100, this);
+		timer = new Timer(50, this);
 		timer.setRepeats(true);
 		timer.start();
 
@@ -134,21 +91,7 @@ public class SplashScreen extends JFrame implements ActionListener
 	@Override
 	public void actionPerformed(ActionEvent e)
 	{
-		action.setText(actionText);
-		subAction.setText(subActionText);
-		progress.setMaximum(1000);
-		progress.setValue((int) (overallProgress * 1000));
-
-		String progressText = this.progressText;
-		if (progressText == null)
-		{
-			progress.setStringPainted(false);
-		}
-		else
-		{
-			progress.setStringPainted(true);
-			progress.setString(progressText);
-		}
+		getContentPane().repaint();
 	}
 
 	public static boolean isOpen()
@@ -198,6 +141,7 @@ public class SplashScreen extends JFrame implements ActionListener
 			}
 
 			INSTANCE.timer.stop();
+			INSTANCE.scene.close();
 			// The CLOSE_ALL_WINDOWS quit strategy on MacOS dispatches WINDOW_CLOSING events to each frame
 			// from Window.getWindows. However, getWindows uses weak refs and relies on gc to remove windows
 			// from its list, causing events to get dispatched to disposed frames. The frames handle the events

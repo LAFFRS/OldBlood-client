@@ -77,6 +77,7 @@ import net.runelite.client.config.ConfigManager;
 import net.runelite.client.discord.DiscordService;
 import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.externalplugins.ExternalPluginManager;
+import net.runelite.client.oldblood.LoadingTips;
 import net.runelite.client.plugins.PluginManager;
 import net.runelite.client.rs.ClientLoader;
 import net.runelite.client.rs.auth.Account;
@@ -231,7 +232,7 @@ public class RuneLite
 		RuneLiteAPI.CLIENT = okHttpClient;
 
 		SplashScreen.init();
-		SplashScreen.stage(0, "Preparing RuneScape", "");
+		SplashScreen.stage(0, "Starting OldBlood", "");
 
 		try
 		{
@@ -290,6 +291,7 @@ public class RuneLite
 			final long end = System.currentTimeMillis();
 			final long uptime = runtime.getUptime();
 			log.info("Client initialization took {}ms. Uptime: {}ms", end - start, uptime);
+			LoadingTips.refresh(okHttpClient); // for the next start
 		}
 		catch (Exception e)
 		{

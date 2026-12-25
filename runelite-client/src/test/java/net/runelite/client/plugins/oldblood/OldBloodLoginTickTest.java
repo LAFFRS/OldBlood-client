@@ -4,7 +4,10 @@ import com.google.inject.Guice;
 import com.google.inject.testing.fieldbinder.Bind;
 import com.google.inject.testing.fieldbinder.BoundFieldModule;
 import java.awt.Canvas;
+import java.awt.Color;
+import java.awt.Graphics2D;
 import java.awt.event.MouseEvent;
+import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -14,6 +17,7 @@ import net.runelite.api.Client;
 import net.runelite.api.GameState;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.client.callback.ClientThread;
+import net.runelite.client.callback.Hooks;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.input.MouseListener;
 import net.runelite.client.input.MouseManager;
@@ -117,6 +121,44 @@ public class OldBloodLoginTickTest
 		assertEquals(Arrays.asList(false, false), consumed);
 		// the player's own click does end it
 		assertTrue(listener.getValue().mousePressed(new MouseEvent(canvas, MouseEvent.MOUSE_PRESSED, 0, 0, 400, 300, 1, false, MouseEvent.BUTTON1)).isConsumed());
+		plugin.shutDown();
+	}
+
+	private boolean painted(BufferedImage canvas)
+	{
+		Graphics2D g = canvas.createGraphics();
+		g.setColor(Color.PINK);
+		g.fillRect(0, 0, canvas.getWidth(), canvas.getHeight());
+		Hooks.oldBloodTitlePainter.accept(g);
+		g.dispose();
+		return canvas.getRGB(3, 3) != Color.PINK.getRGB();
+	}
+
+	private void state(GameState state)
+	{
+		when(client.getGameState()).thenReturn(state);
+		GameStateChanged event = new GameStateChanged();
+		event.setGameState(state);
+		plugin.onGameStateChanged(event);
+	}
+
+	/** The login box would stand at "Connecting to server..." while a first visit's files are fetched. */
+	@Test
+	public void theLoadingScreenCoversALongLoginOnly() throws Exception
+	{
+		when(client.getCanvasHeight()).thenReturn(503);
+		BufferedImage canvas = new BufferedImage(965, 503, BufferedImage.TYPE_INT_RGB);
+		plugin.startUp();
+		state(GameState.LOGGING_IN);
+		state(GameState.LOADING);
+		assertFalse("at once", painted(canvas));
+		Thread.sleep(600);
+		assertTrue("a long login", painted(canvas));
+		state(GameState.LOGGED_IN);
+		assertFalse("in the game", painted(canvas));
+		state(GameState.LOADING); // walking into the next part of the world
+		Thread.sleep(600);
+		assertFalse("while playing", painted(canvas));
 		plugin.shutDown();
 	}
 

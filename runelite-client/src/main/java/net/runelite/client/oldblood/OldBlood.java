@@ -42,6 +42,7 @@ public final class OldBlood
 {
 	public static final String HOST_PROPERTY = "oldblood.host";
 	public static final String HTTP_PORT_PROPERTY = "oldblood.httpPort";
+	public static final String WEBSITE_PROPERTY = "oldblood.website";
 
 	/**
 	 * OldBlood's own folder (~/.oldblood): the client's settings and caches, the launcher's downloads
@@ -114,6 +115,12 @@ public final class OldBlood
 			host = "[" + host + "]"; // an IPv6 literal
 		}
 		return "http://" + host + ":" + httpPort();
+	}
+
+	/** The website, with no trailing slash: the loading tips are among its files. */
+	public static String website()
+	{
+		return setting(WEBSITE_PROPERTY, "https://old-blood.co.uk").replaceAll("/+$", "");
 	}
 
 	public static String javConfigUrl()
