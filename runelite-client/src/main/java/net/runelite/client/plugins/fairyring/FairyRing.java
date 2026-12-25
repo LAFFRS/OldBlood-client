@@ -54,6 +54,7 @@ public enum FairyRing
 	// B
 	BIP("(Island) South-west of Mort Myre"),
 	BIQ("Kalphite Hive"),
+	BIR("The Far North (level 59 Wilderness)"),
 	BIS("Ardougne Zoo - Unicorns"),
 	BJP("(Island) Isle of Souls"),
 	BJR("Realm of the Fisher King"),
