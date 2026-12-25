@@ -327,6 +327,8 @@ public class OldBloodPlugin extends Plugin
 		else if (!hintShown)
 		{
 			hintShown = true;
+			// the server's look arrives a moment after the player, and with one these options aren't used
+			final long after = System.currentTimeMillis() + 5000;
 			// once the local player exists (other plugins read it when a chat message arrives)
 			clientThread.invokeLater(() ->
 			{
@@ -334,7 +336,7 @@ public class OldBloodPlugin extends Plugin
 				{
 					return true;
 				}
-				if (client.getLocalPlayer() == null)
+				if (client.getLocalPlayer() == null || System.currentTimeMillis() < after)
 				{
 					return false;
 				}
@@ -480,7 +482,7 @@ public class OldBloodPlugin extends Plugin
 			if (command.equals("oldblood"))
 			{
 				say("Hitsplats, health bars and Hitpoints: <col=00ff00>" + (serverLook == HitsplatLook.LOOK_2011 ? "2011, x10" : "OSRS")
-					+ "</col> (::hitsplats to switch)");
+					+ "</col> (::new or ::old to switch)");
 			}
 			return; // the other three are the server's to answer
 		}
