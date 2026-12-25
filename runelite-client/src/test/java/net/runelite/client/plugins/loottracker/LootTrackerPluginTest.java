@@ -80,6 +80,7 @@ import org.mockito.Mock;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -177,6 +178,17 @@ public class LootTrackerPluginTest
 
 		ItemContainerChanged event = new ItemContainerChanged(inv, itemContainer);
 		lootTrackerPlugin.onItemContainerChanged(event);
+	}
+
+	/** OldBlood's server greets a player before the client has put them in the world. */
+	@Test
+	public void testMessageBeforeThePlayerIsInTheWorld()
+	{
+		when(client.getLocalPlayer()).thenReturn(null);
+
+		lootTrackerPlugin.onChatMessage(new ChatMessage(null, ChatMessageType.GAMEMESSAGE, "", "Welcome to OldBlood.", "", 0));
+
+		verify(lootTrackerPlugin, never()).addLoot(any(), anyInt(), any(), any(), any(Collection.class));
 	}
 
 	@Test

@@ -1033,6 +1033,11 @@ public class LootTrackerPlugin extends Plugin
 			return;
 		}
 
+		if (client.getLocalPlayer() == null)
+		{
+			return; // OldBlood greets a player before they are in the world; no loot comes that early
+		}
+
 		final String message = event.getMessage();
 
 		if (message.equals(CHEST_LOOTED_MESSAGE) || message.equals(OTHER_CHEST_LOOTED_MESSAGE)
