@@ -150,6 +150,8 @@ public class OldBloodLoginPlugin extends Plugin
 	/** Once a start: logging out doesn't show it again. */
 	private boolean filmConsidered;
 	private volatile long filmSkippedAt;
+	/** The terms screen's Accept is being pressed for the player: that click isn't theirs, and ends no film. */
+	private boolean acceptingTerms;
 
 	private final KeyListener filmSkipper = new KeyListener()
 	{
@@ -196,6 +198,10 @@ public class OldBloodLoginPlugin extends Plugin
 		@Override
 		public MouseEvent mousePressed(MouseEvent e)
 		{
+			if (acceptingTerms)
+			{
+				return e;
+			}
 			if (skipFilm() || justSkipped())
 			{
 				return consume(e);
@@ -212,7 +218,7 @@ public class OldBloodLoginPlugin extends Plugin
 		@Override
 		public MouseEvent mouseReleased(MouseEvent e)
 		{
-			return onWorldButton(e) || justSkipped() ? consume(e) : e;
+			return !acceptingTerms && (onWorldButton(e) || justSkipped()) ? consume(e) : e;
 		}
 
 		@Override
@@ -435,8 +441,16 @@ public class OldBloodLoginPlugin extends Plugin
 		javax.swing.SwingUtilities.invokeLater(() ->
 		{
 			long t = System.currentTimeMillis();
-			canvas.dispatchEvent(new MouseEvent(canvas, MouseEvent.MOUSE_PRESSED, t, java.awt.event.InputEvent.BUTTON1_DOWN_MASK, cx, cy, 1, false, MouseEvent.BUTTON1));
-			canvas.dispatchEvent(new MouseEvent(canvas, MouseEvent.MOUSE_RELEASED, t + 1, 0, cx, cy, 1, false, MouseEvent.BUTTON1));
+			acceptingTerms = true;
+			try
+			{
+				canvas.dispatchEvent(new MouseEvent(canvas, MouseEvent.MOUSE_PRESSED, t, java.awt.event.InputEvent.BUTTON1_DOWN_MASK, cx, cy, 1, false, MouseEvent.BUTTON1));
+				canvas.dispatchEvent(new MouseEvent(canvas, MouseEvent.MOUSE_RELEASED, t + 1, 0, cx, cy, 1, false, MouseEvent.BUTTON1));
+			}
+			finally
+			{
+				acceptingTerms = false;
+			}
 		});
 		log.debug("accepted the game's first-run terms screen");
 	}

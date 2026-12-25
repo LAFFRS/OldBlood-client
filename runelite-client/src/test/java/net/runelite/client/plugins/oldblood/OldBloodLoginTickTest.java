@@ -5,13 +5,19 @@ import com.google.inject.testing.fieldbinder.Bind;
 import com.google.inject.testing.fieldbinder.BoundFieldModule;
 import java.awt.Canvas;
 import java.awt.event.MouseEvent;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import javax.inject.Inject;
+import javax.swing.SwingUtilities;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
+import net.runelite.api.events.GameStateChanged;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.input.MouseListener;
 import net.runelite.client.input.MouseManager;
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import org.junit.Before;
@@ -76,6 +82,42 @@ public class OldBloodLoginTickTest
 		when(configManager.getConfiguration("oldbloodlogin", "movingBackground")).thenReturn("false");
 		press(113, 480);
 		verify(configManager).setConfiguration("oldbloodlogin", "movingBackground", true);
+	}
+
+	/** A first run: the plugin presses the terms screen's Accept itself, under the opening film. */
+	@Test
+	public void acceptingTheTermsForThePlayerDoesNotEndTheFilm() throws Exception
+	{
+		ArgumentCaptor<MouseListener> listener = ArgumentCaptor.forClass(MouseListener.class);
+		plugin.startUp();
+		verify(mouseManager).registerMouseListener(anyInt(), listener.capture());
+		Canvas canvas = new Canvas();
+		List<Boolean> consumed = new ArrayList<>();
+		canvas.addMouseListener(new java.awt.event.MouseAdapter()
+		{
+			@Override
+			public void mousePressed(MouseEvent e)
+			{
+				consumed.add(listener.getValue().mousePressed(e).isConsumed());
+			}
+
+			@Override
+			public void mouseReleased(MouseEvent e)
+			{
+				consumed.add(listener.getValue().mouseReleased(e).isConsumed());
+			}
+		});
+		when(client.getCanvas()).thenReturn(canvas);
+		when(client.getLoginIndex()).thenReturn(OldBloodLoginPlugin.TERMS);
+		GameStateChanged title = new GameStateChanged();
+		title.setGameState(GameState.LOGIN_SCREEN);
+		plugin.onGameStateChanged(title);
+		plugin.onBeforeRender(null);
+		SwingUtilities.invokeAndWait(() -> { });
+		assertEquals(Arrays.asList(false, false), consumed);
+		// the player's own click does end it
+		assertTrue(listener.getValue().mousePressed(new MouseEvent(canvas, MouseEvent.MOUSE_PRESSED, 0, 0, 400, 300, 1, false, MouseEvent.BUTTON1)).isConsumed());
+		plugin.shutDown();
 	}
 
 	@Test
