@@ -42,4 +42,14 @@ public class ParticleTracker718Test
 		assertEquals(-1, ParticleTracker718.spotAnimModelId(null));
 		assertEquals(-1, ParticleTracker718.spotAnimModelId(new byte[]{0}));
 	}
+
+	@Test
+	public void ridersAreNotMatchedOnTheirMounts()
+	{
+		assertEquals(false, ParticleTracker718.isRiding(-1));
+		assertEquals(false, ParticleTracker718.isRiding(808)); // standing
+		assertEquals(true, ParticleTracker718.isRiding(49900)); // the unicorn
+		assertEquals(true, ParticleTracker718.isRiding(49906)); // the Celestial Dragon
+		assertEquals(false, ParticleTracker718.isRiding(50006)); // a mount's own loop
+	}
 }

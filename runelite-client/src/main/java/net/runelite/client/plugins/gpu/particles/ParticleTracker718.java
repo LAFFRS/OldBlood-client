@@ -62,7 +62,8 @@ import net.runelite.api.coords.LocalPoint;
  *   is matched to the nearest vertex of the player's model the first time the item is seen while the player
  *   is not doing an animation, and keeps its offset from it; every frame it is put where
  *   {@link Player#getModel()} (the animated model the client draws) has that vertex, so a fist's sparks stay on
- *   the fist and a cape's follow the cape. Until matched, the standing pose.
+ *   the fist and a cape's follow the cape. Until matched, the standing pose; nothing for a player first seen on a
+ *   mount (their cape is far above where it is on foot: matched there, its flames would stay by the ground).
  * - Projectiles: {@link Client#getProjectiles()} once they have set off, the authored faces centred on
  *   {@link Projectile#getX()}/{@link Projectile#getY()} at height {@link Projectile#getZ()}, turned by
  *   {@link Projectile#getOrientation()}; the effect ends as the projectile lands.
@@ -80,6 +81,9 @@ public final class ParticleTracker718
 	/** Per wearer and equipment slot: the item's corners matched to vertices of its model (see trackWorn). */
 	private final Map<Player, WornMatch[]> wornMatches = new java.util.WeakHashMap<>();
 	private static final KitType[] SLOTS = KitType.values();
+	/** The riding poses' sequences (tools/oldblood/mounts/ids.json: riderSeqs to tuningSeqs). */
+	private static final int RIDER_SEQ_FIRST = 49900;
+	private static final int RIDER_SEQ_LAST = 49997;
 
 	/** The scene's key for one worn item's effect on one player. */
 	private static final class WornKey
@@ -353,13 +357,36 @@ public final class ParticleTracker718
 			{
 				continue;
 			}
+			int id = -1 - (itemId * 2 + (female ? 1 : 0));
+			if (isRiding(player.getIdlePoseAnimation()) && !isMatched(player, slot, id))
+			{
+				continue;
+			}
 			if (ground == Integer.MIN_VALUE)
 			{
 				ground = Perspective.getTileHeight(client, lp, player.getWorldLocation().getPlane());
 			}
-			int id = -1 - (itemId * 2 + (female ? 1 : 0));
 			scene.trackFaces(new WornKey(player, slot), id, emitters, posedWorn(player, slot, id, emitters), lp.getX(), ground, lp.getY(), player.getCurrentOrientation(), false);
 		}
+	}
+
+	/** Whether this idle pose is a rider's on a mount. */
+	static boolean isRiding(int idlePose)
+	{
+		return idlePose >= RIDER_SEQ_FIRST && idlePose <= RIDER_SEQ_LAST;
+	}
+
+	/** Whether this item was matched to the player's model on foot, and the model still has those vertices. */
+	private boolean isMatched(Player player, int slot, int id)
+	{
+		WornMatch[] matches = wornMatches.get(player);
+		WornMatch match = matches == null ? null : matches[slot];
+		if (match == null || match.id != id)
+		{
+			return false;
+		}
+		Model m = player.getModel();
+		return m != null && m.getVerticesCount() >= match.vertexCount;
 	}
 
 	/** The worn faces where the player's animated model has them now, or null (no model yet). */
