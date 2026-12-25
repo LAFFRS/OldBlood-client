@@ -79,6 +79,7 @@ import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.externalplugins.ExternalPluginManager;
 import net.runelite.client.oldblood.LoadingTips;
 import net.runelite.client.plugins.PluginManager;
+import net.runelite.client.plugins.oldblood.HitsplatLookAnnouncer;
 import net.runelite.client.rs.ClientLoader;
 import net.runelite.client.rs.auth.Account;
 import net.runelite.client.rs.auth.JagexAuthService;
@@ -148,6 +149,9 @@ public class RuneLite
 
 	@Inject
 	private ClientSessionManager clientSessionManager;
+
+	@Inject
+	private HitsplatLookAnnouncer hitsplatLookAnnouncer;
 
 	@Inject
 	private ClientUI clientUI;
@@ -364,6 +368,7 @@ public class RuneLite
 		eventBus.register(overlayManager);
 		eventBus.register(configManager);
 		eventBus.register(discordService);
+		eventBus.register(hitsplatLookAnnouncer);
 
 		// Add core overlays
 		overlayManager.init();

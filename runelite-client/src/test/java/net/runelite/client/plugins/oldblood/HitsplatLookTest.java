@@ -25,6 +25,7 @@
 package net.runelite.client.plugins.oldblood;
 
 import net.runelite.api.Hitsplat;
+import net.runelite.api.VarbitComposition;
 import static org.junit.Assert.assertEquals;
 import org.junit.Test;
 
@@ -61,6 +62,54 @@ public class HitsplatLookTest
 		{
 			assertEquals("neither " + type, "false false", whose(type));
 		}
+	}
+
+	@Test
+	public void ownOptionsNeverTouchTheServersLook()
+	{
+		assertEquals("an older server, or before the announcement", true, HitsplatLook.ownOptions(0, 16));
+		for (int look = 0; look <= 2; look++)
+		{
+			for (int type : new int[]{200, 214, 230, 260})
+			{
+				assertEquals("x10 already", false, HitsplatLook.ownOptions(look, type));
+			}
+		}
+		assertEquals("2011", false, HitsplatLook.ownOptions(1, 16));
+		assertEquals("OSRS", false, HitsplatLook.ownOptions(2, 16));
+	}
+
+	@Test
+	public void announcesItselfOnlyWithAGameCacheThatHasTheLooks()
+	{
+		assertEquals(false, HitsplatLook.known(null));
+		assertEquals(false, HitsplatLook.known(varbit(0)));
+		assertEquals(true, HitsplatLook.known(varbit(HitsplatLook.VARP)));
+		assertEquals("::!hitsplats-2011", HitsplatLook.ANNOUNCEMENT);
+	}
+
+	private static VarbitComposition varbit(int varp)
+	{
+		return new VarbitComposition()
+		{
+			@Override
+			public int getIndex()
+			{
+				return varp;
+			}
+
+			@Override
+			public int getLeastSignificantBit()
+			{
+				return 0;
+			}
+
+			@Override
+			public int getMostSignificantBit()
+			{
+				return 1;
+			}
+		};
 	}
 
 	private static String whose(int type)

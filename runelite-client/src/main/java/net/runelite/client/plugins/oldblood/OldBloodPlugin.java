@@ -592,8 +592,8 @@ public class OldBloodPlugin extends Plugin
 		{
 			return;
 		}
-		orbX10 = false;
-		String text = String.valueOf(client.getBoostedSkillLevel(Skill.HITPOINTS));
+		orbX10 = false; // as the game draws it: x10 itself in the server's 2011 look
+		String text = String.valueOf(HitsplatLook.shown(client.getVarps(), client.getBoostedSkillLevel(Skill.HITPOINTS)));
 		for (int id : HP_ORB_TEXT)
 		{
 			Widget w = client.getWidget(id);
@@ -628,7 +628,8 @@ public class OldBloodPlugin extends Plugin
 		boolean old = config.oldHits();
 		Hitsplat hit = event.getHitsplat();
 		Actor actor = event.getActor();
-		if (serverHasLook() || (!x10 && !old) || actor == null || hit == null)
+		if (serverHasLook() || (!x10 && !old) || actor == null || hit == null
+			|| !HitsplatLook.ownOptions(serverLook, hit.getHitsplatType()))
 		{
 			return;
 		}
