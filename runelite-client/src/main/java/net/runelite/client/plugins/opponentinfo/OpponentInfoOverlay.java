@@ -47,6 +47,7 @@ import net.runelite.client.hiscore.HiscoreManager;
 import net.runelite.client.hiscore.HiscoreResult;
 import net.runelite.client.hiscore.HiscoreSkill;
 import static net.runelite.client.ui.overlay.OverlayManager.OPTION_CONFIGURE;
+import net.runelite.client.plugins.oldblood.HitsplatLook;
 import net.runelite.client.ui.overlay.OverlayPanel;
 import net.runelite.client.ui.overlay.OverlayPosition;
 import net.runelite.client.ui.overlay.components.ComponentConstants;
@@ -203,8 +204,8 @@ class OpponentInfoOverlay extends OverlayPanel
 					ProgressBarComponent.LabelDisplayMode.BOTH : ProgressBarComponent.LabelDisplayMode.FULL;
 
 				progressBarComponent.setLabelDisplayMode(progressBarDisplayMode);
-				progressBarComponent.setMaximum(lastMaxHealth);
-				progressBarComponent.setValue(health);
+				progressBarComponent.setMaximum(HitsplatLook.shown(client.getVarps(), lastMaxHealth));
+				progressBarComponent.setValue(HitsplatLook.shown(client.getVarps(), health));
 			}
 			else
 			{

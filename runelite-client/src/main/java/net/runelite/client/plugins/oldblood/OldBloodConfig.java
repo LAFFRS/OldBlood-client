@@ -32,6 +32,8 @@ import net.runelite.client.config.ConfigItem;
  * OldBlood's display options (the old OldBlood client's "oldblood" group, same keys). They change only
  * what this player sees; damage, HP and the game are unchanged. All on by default (the owner's choice). Also switched with ::hpbars, ::x10 and
  * ::oldhits in chat (::oldblood lists them).
+ * The first three are for a server without looks of its own: OldBlood's (::hitsplats, HitsplatLook) replaces all three,
+ * so they are hidden.
  */
 @ConfigGroup(OldBloodConfig.GROUP)
 public interface OldBloodConfig extends Config
@@ -43,7 +45,8 @@ public interface OldBloodConfig extends Config
 		keyName = "necroticBars",
 		name = "Pre-EoC health bars",
 		description = "Pre-EoC health bars above heads instead of the 30 pixel ones (only on your screen).",
-		position = 2
+		position = 2,
+		hidden = true
 	)
 	default boolean necroticBars()
 	{
@@ -54,7 +57,8 @@ public interface OldBloodConfig extends Config
 		keyName = "x10",
 		name = "x10 hits and HP",
 		description = "Hitsplats and your HP orb show x10, like 667 Constitution (only on your screen).",
-		position = 3
+		position = 3,
+		hidden = true
 	)
 	default boolean x10()
 	{
@@ -65,7 +69,8 @@ public interface OldBloodConfig extends Config
 		keyName = "oldHits",
 		name = "Pre-EoC hitsplats",
 		description = "Old style hit marks with the attack style icon (only on your screen).",
-		position = 4
+		position = 4,
+		hidden = true
 	)
 	default boolean oldHits()
 	{

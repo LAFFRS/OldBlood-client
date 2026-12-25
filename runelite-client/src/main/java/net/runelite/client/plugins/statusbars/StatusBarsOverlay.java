@@ -50,6 +50,7 @@ import net.runelite.client.game.SpriteManager;
 import net.runelite.client.plugins.itemstats.Effect;
 import net.runelite.client.plugins.itemstats.ItemStatChangesService;
 import net.runelite.client.plugins.itemstats.StatChange;
+import net.runelite.client.plugins.oldblood.HitsplatLook;
 import net.runelite.client.ui.overlay.Overlay;
 import net.runelite.client.ui.overlay.OverlayLayer;
 import net.runelite.client.ui.overlay.OverlayPosition;
@@ -162,7 +163,7 @@ class StatusBarsOverlay extends Overlay
 
 				return loadSprite(SpriteID.OrbIcon.HITPOINTS);
 			}
-		));
+		).showing(hp -> HitsplatLook.shown(client.getVarps(), hp)));
 		barRenderers.put(StatusBarsConfig.BarMode.PRAYER, new BarRenderer(
 			() -> inLms() ? Experience.MAX_REAL_LEVEL : client.getRealSkillLevel(Skill.PRAYER),
 			() -> client.getBoostedSkillLevel(Skill.PRAYER),

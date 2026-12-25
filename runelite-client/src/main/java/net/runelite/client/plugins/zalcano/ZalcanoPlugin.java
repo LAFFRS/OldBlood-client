@@ -267,6 +267,20 @@ public class ZalcanoPlugin extends Plugin
 			case DAMAGE_MAX_ME_ORANGE:
 				shieldDamage += damage;
 				break;
+			default:
+				// OldBlood's 2011 hitsplats don't tell the shield from the health, but its form does
+				if (hitsplat.isMine())
+				{
+					if (npcId == ZALCANO_WEAKENED)
+					{
+						healthDamage += damage;
+					}
+					else
+					{
+						shieldDamage += damage;
+					}
+				}
+				break;
 		}
 	}
 

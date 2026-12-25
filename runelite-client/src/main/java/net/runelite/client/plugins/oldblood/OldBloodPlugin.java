@@ -73,7 +73,9 @@ import net.runelite.client.util.Text;
 /**
  * OldBlood's display options, from the old OldBlood client and the browser client: pre-EoC (Necrotic)
  * health bars, x10 hitsplats and HP orb (667 "Constitution"), and pre-EoC hit marks. Everything is drawn
- * on this player's screen only; damage, HP, max hits and every interface stay as they are.
+ * on this player's screen only; damage, HP, max hits and every interface stay as they are. On a server that has the
+ * looks itself (::hitsplats, HitsplatLook: the 2011 or the OSRS look as a whole) those three stand aside whatever they
+ * are set to, so nothing is shown x10 twice or half in each look.
  * Also always: the Minigame Teleport spell shows as OldBlood's "Teleports" spell (it opens the server's
  * OldBlood Teleports menu), as the browser client's teleportsSpell.ts does.
  */
@@ -144,6 +146,8 @@ public class OldBloodPlugin extends Plugin
 	private boolean hintShown;
 	private boolean barsOn;
 	private boolean orbX10;
+	/** The server's own look for hits and hitpoints, as last seen (0: it has none). */
+	private int serverLook;
 
 	@Provides
 	OldBloodConfig provideConfig(ConfigManager configManager)
@@ -239,16 +243,33 @@ public class OldBloodPlugin extends Plugin
 		}
 		clientThread.invoke(() ->
 		{
-			applyBars();
-			if (!config.oldHits())
-			{
-				hitOverlay.clear();
-			}
-			if (!config.x10())
-			{
-				restoreOrb();
-			}
+			applyOptions();
 		});
+	}
+
+	private void applyOptions()
+	{
+		applyBars();
+		if (!config.oldHits() || serverLook != 0)
+		{
+			hitOverlay.clear();
+		}
+		if (!config.x10() || serverLook != 0)
+		{
+			restoreOrb();
+		}
+	}
+
+	/** Whether the server has a look of its own for hits and hitpoints; applies a change of it. Client thread. */
+	private boolean serverHasLook()
+	{
+		int look = HitsplatLook.of(client.getVarps());
+		if (look != serverLook)
+		{
+			serverLook = look;
+			applyOptions();
+		}
+		return look != 0;
 	}
 
 	/**
@@ -317,7 +338,10 @@ public class OldBloodPlugin extends Plugin
 				{
 					return false;
 				}
-				say("OldBlood options (health bars, x10 hits, old hitsplats): right-click the Settings button, or type ::oldblood.");
+				if (!serverHasLook())
+				{
+					say("OldBlood options (health bars, x10 hits, old hitsplats): right-click the Settings button, or type ::oldblood.");
+				}
 				return true;
 			});
 		}
@@ -409,7 +433,7 @@ public class OldBloodPlugin extends Plugin
 				break;
 			}
 		}
-		if (!settings)
+		if (!settings || serverHasLook()) // the server's ::hitsplats, also in its ::settings
 		{
 			return;
 		}
@@ -434,7 +458,7 @@ public class OldBloodPlugin extends Plugin
 		say(label + " " + onOff(on) + ".");
 	}
 
-	/** ::hpbars, ::x10, ::oldhits flip their option; ::oldblood lists them. Never sent to the server. */
+	/** ::hpbars, ::x10, ::oldhits flip their option; ::oldblood lists them. The server's ::hitsplats has them too. */
 	@Subscribe
 	public void onCommandExecuted(CommandExecuted event)
 	{
@@ -451,6 +475,15 @@ public class OldBloodPlugin extends Plugin
 	private void handleCommandExecuted(CommandExecuted event)
 	{
 		String command = event.getCommand().toLowerCase();
+		if (serverHasLook())
+		{
+			if (command.equals("oldblood"))
+			{
+				say("Hitsplats, health bars and Hitpoints: <col=00ff00>" + (serverLook == HitsplatLook.LOOK_2011 ? "2011, x10" : "OSRS")
+					+ "</col> (::hitsplats to switch)");
+			}
+			return; // the other three are the server's to answer
+		}
 		String[][] toggles = {
 			{"hpbars", "necroticBars", "Pre-EoC health bars"},
 			{"x10", "x10", "x10 hits and HP"},
@@ -499,7 +532,7 @@ public class OldBloodPlugin extends Plugin
 
 	private void applyBars()
 	{
-		setBars(config.necroticBars());
+		setBars(config.necroticBars() && serverLook == 0);
 	}
 
 	private void setBars(boolean on)
@@ -536,7 +569,8 @@ public class OldBloodPlugin extends Plugin
 
 	private void handleBeforeRender(BeforeRender event)
 	{
-		if (!config.x10() || client.getGameState() != GameState.LOGGED_IN)
+		// Asked every frame, so this is also where a switch of the server's look is noticed.
+		if (client.getGameState() != GameState.LOGGED_IN || serverHasLook() || !config.x10())
 		{
 			return;
 		}
@@ -594,7 +628,7 @@ public class OldBloodPlugin extends Plugin
 		boolean old = config.oldHits();
 		Hitsplat hit = event.getHitsplat();
 		Actor actor = event.getActor();
-		if ((!x10 && !old) || actor == null || hit == null)
+		if (serverHasLook() || (!x10 && !old) || actor == null || hit == null)
 		{
 			return;
 		}

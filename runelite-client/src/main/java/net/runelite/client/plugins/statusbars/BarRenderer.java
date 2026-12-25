@@ -29,6 +29,7 @@ import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.Image;
 import java.awt.Point;
+import java.util.function.IntUnaryOperator;
 import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import net.runelite.client.ui.FontManager;
@@ -52,8 +53,16 @@ class BarRenderer
 	private final Supplier<Color> colorSupplier;
 	private final Supplier<Color> healColorSupplier;
 	private final Supplier<Image> iconSupplier;
+	/** What the counter shows for a value: hitpoints are x10 in OldBlood's 2011 look. */
+	private IntUnaryOperator shownValue = IntUnaryOperator.identity();
 	private int maxValue;
 	private int currentValue;
+
+	BarRenderer showing(IntUnaryOperator shownValue)
+	{
+		this.shownValue = shownValue;
+		return this;
+	}
 
 	private void refreshSkills()
 	{
@@ -120,7 +129,7 @@ class BarRenderer
 		if (config.enableCounter())
 		{
 			graphics.setFont(FontManager.getRunescapeSmallFont());
-			final String counterText = Integer.toString(currentValue);
+			final String counterText = Integer.toString(shownValue.applyAsInt(currentValue));
 			final int widthOfCounter = graphics.getFontMetrics().stringWidth(counterText);
 			final int centerText = (width / 2) - (widthOfCounter / 2);
 			final int yOffset = skillIconEnabled ? SKILL_ICON_HEIGHT : COUNTER_ICON_HEIGHT;

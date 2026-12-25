@@ -84,6 +84,18 @@ public interface Hitsplat
 			case DAMAGE_MAX_ME_YELLOW:
 			case DAMAGE_MAX_ME_WHITE:
 			case DAMAGE_MAX_ME_POISE:
+			// OldBlood's 2011 hitsplats: melee, ranged, magic, plain, reflected, shield, miss, cannon and max hits
+			case 200:
+			case 201:
+			case 202:
+			case 203:
+			case 204:
+			case 205:
+			case 208:
+			case 213:
+			case 260:
+			case 261:
+			case 262:
 				return true;
 			default:
 				return false;
@@ -101,6 +113,15 @@ public interface Hitsplat
 			case DAMAGE_OTHER_ORANGE:
 			case DAMAGE_OTHER_WHITE:
 			case DAMAGE_OTHER_POISE:
+			// the same OldBlood hitsplats on others' hits
+			case 230:
+			case 231:
+			case 232:
+			case 233:
+			case 234:
+			case 235:
+			case 238:
+			case 243:
 				return true;
 			default:
 				return false;
