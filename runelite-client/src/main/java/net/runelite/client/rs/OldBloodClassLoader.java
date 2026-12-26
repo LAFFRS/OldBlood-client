@@ -28,13 +28,14 @@ import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * Loads the injected OSRS client (the default-package classes of injected-client.jar) with four
+ * Loads the injected OSRS client (the default-package classes of injected-client.jar) with five
  * constants changed, so it plays on the OldBlood gateway without RSProx:
  * <ul>
  * <li>the login RSA modulus (a 1024-bit hex string) becomes the gateway's public modulus;</li>
@@ -48,6 +49,13 @@ import lombok.extern.slf4j.Slf4j;
  * save them ("[cache io] IllegalArgumentException: 2,10,..."). Revision 243's disk store constructor is
  * {@code vn(int, abm, abm, int)}; the 1000000 passed to it is changed in the classes that call it (each uses
  * that constant only there).</li>
+ * <li>the disk cache's index files may grow from 1 MiB to {@link #INDEX_FILE_MAX} bytes. An index file holds 6
+ * bytes for every id up to the highest, so 1 MiB ends at id 174,762, and OldBlood's own models go past 370,000.
+ * A write past the limit is refused and leaves the file one byte over it, and a file over its limit is deleted
+ * when the game next starts. So once one of those models had loaded, the next start threw the model index away,
+ * downloaded all the models again (99 MB) and added them to the end of main_file_cache.dat2 (123 MB a start),
+ * and models past the limit were never kept. Only the
+ * classes that open those files (they hold the constructor {@code abs(File, String, long)}) are changed.</li>
  * <li>animation frame groups above 32767 load. The client splits a frame id with {@code id >> 16}, which
  * turns a group of 32768 or more negative; its frame loader then finds no such group and the game
  * crashed ("Cannot read the array length", error_game_crash). OldBlood's cache keeps imported animations'
@@ -74,12 +82,19 @@ class OldBloodClassLoader extends ClassLoader
 	/** Group sizes are 3 bytes in the index files, so up to 16,777,215. */
 	static final int DISK_STORE_MAX = 16_000_000;
 
+	/** The constructor descriptor of revision 243's size-limited file, and the limit its index files are given. */
+	private static final byte[] LIMITED_FILE_INIT = utf8Entry("(Ljava/io/File;Ljava/lang/String;J)V");
+	static final long JAGEX_INDEX_FILE_MAX = 1L << 20;
+	/** Room for ids up to 2,796,201. */
+	static final long INDEX_FILE_MAX = 1L << 24;
+
 	private final byte[] modulus;
 	private final int port;
 	private final AtomicInteger modulusPatches = new AtomicInteger();
 	private final AtomicInteger portPatches = new AtomicInteger();
 	private final AtomicInteger hostPatches = new AtomicInteger();
 	private final AtomicInteger diskStorePatches = new AtomicInteger();
+	private final AtomicInteger indexFilePatches = new AtomicInteger();
 	private final AtomicInteger frameGroupPatches = new AtomicInteger();
 
 	/** Revision 243's frame loader and RuneLite's wrapper of it: owner, name, descriptor. */
@@ -127,6 +142,7 @@ class OldBloodClassLoader extends ClassLoader
 				int keysBefore = modulusPatches.get();
 				int hostsBefore = hostPatches.get();
 				int storesBefore = diskStorePatches.get();
+				int indexesBefore = indexFilePatches.get();
 				int framesBefore = frameGroupPatches.get();
 				byte[] patched = CartPatches.patch(name, patchFrameGroups(patch(original)));
 				if (modulusPatches.get() != keysBefore)
@@ -140,6 +156,10 @@ class OldBloodClassLoader extends ClassLoader
 				if (diskStorePatches.get() != storesBefore)
 				{
 					log.info("OldBlood: disk cache group limit raised in client class {}", name);
+				}
+				if (indexFilePatches.get() != indexesBefore)
+				{
+					log.info("OldBlood: disk cache index file limit raised in client class {}", name);
 				}
 				if (frameGroupPatches.get() != framesBefore)
 				{
@@ -173,6 +193,11 @@ class OldBloodClassLoader extends ClassLoader
 	int getDiskStorePatches()
 	{
 		return diskStorePatches.get();
+	}
+
+	int getIndexFilePatches()
+	{
+		return indexFilePatches.get();
 	}
 
 	int getFrameGroupPatches()
@@ -316,6 +341,7 @@ class OldBloodClassLoader extends ClassLoader
 			int copied = 0;
 			boolean hostCheck = indexOf(b, INVALID_HOST) >= 0;
 			boolean diskStore = indexOf(b, DISK_STORE_INIT) >= 0;
+			boolean limitedFile = indexOf(b, LIMITED_FILE_INIT) >= 0;
 			for (int i = 1; i < count; i++)
 			{
 				int tag = b[pos] & 0xff;
@@ -400,6 +426,19 @@ class OldBloodClassLoader extends ClassLoader
 					case 6: // Double
 						pos += 9;
 						i++; // takes two slots
+						if (tag == 5 && limitedFile && ByteBuffer.wrap(b, start + 1, 8).getLong() == JAGEX_INDEX_FILE_MAX)
+						{
+							if (out == null)
+							{
+								out = new ByteArrayOutputStream(b.length + 512);
+								data = new DataOutputStream(out);
+							}
+							out.write(b, copied, start - copied);
+							data.writeByte(5);
+							data.writeLong(INDEX_FILE_MAX);
+							copied = pos;
+							indexFilePatches.incrementAndGet();
+						}
 						break;
 					case 7: // Class
 					case 8: // String

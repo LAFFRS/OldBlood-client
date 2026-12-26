@@ -139,13 +139,16 @@ Copy the jar first and the json last: the json is what tells players a new versi
 - `client/rs/ClientLoader.java`: loads only OldBlood's jav_config (no Jagex or RuneLite fallbacks), looks the
   host name up and gives the game client its IPv4 address (the OSRS client refuses host names that aren't
   Jagex's), and asks the server for the gateway port and key.
-- `client/rs/OldBloodClassLoader.java`: loads the injected OSRS client with four constants changed: the login
+- `client/rs/OldBloodClassLoader.java`: loads the injected OSRS client with five constants changed: the login
   RSA modulus becomes the gateway's, port 43594 becomes the gateway port, the host check is opened, and the
   disk cache's largest group grows from 1,000,000 to 16,000,000 bytes (OldBlood's item definitions, index 2
   group 10, with the Ancient Curses, are 1.1 MB; the game refused to save them: "[cache io] ... 2,10,..."). The
   game only starts when its address is a Jagex domain, 192.168.1.x or 127.0.0.1 ("invalidhost"), so a real
   server's IP was refused. In the class holding that check, "127.0.0.1" becomes "", which every address
   ends with. No RSProx, hosts file or admin rights needed.
+  The disk cache's index files may reach 16 MiB instead of 1 MiB: OldBlood's own models have ids up to 372,000, whose
+  place in the model index lies past 1 MiB, and the game deletes an index file over its limit when it starts. Every start
+  then downloaded all the models again (99 MB) and `jagexcache` grew by 123 MB, up to 1 GB.
   It also lets animations whose frames sit in groups above 32767 play: the client split frame ids with
   `id >> 16`, so such a group went negative and the game crashed ("Cannot read the array length",
   error_game_crash) the moment one played, e.g. the Chaotic and pre-EoC crossbows' attack (seq 24230,
