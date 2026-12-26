@@ -46,6 +46,7 @@ import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.ChatMessageType;
+import net.runelite.client.callback.ClientThread;
 import net.runelite.client.chat.ChatMessageManager;
 import net.runelite.client.chat.QueuedMessage;
 import net.runelite.client.eventbus.EventBus;
@@ -89,6 +90,9 @@ public class OldBloodHdPlugin extends Plugin
 
 	@Inject
 	private EventBus eventBus;
+
+	@Inject
+	private ClientThread clientThread;
 
 	@Inject
 	private Gson gson;
@@ -389,14 +393,21 @@ public class OldBloodHdPlugin extends Plugin
 		hdPlugins = new ArrayList<>();
 		if (loader != null)
 		{
-			try
+			// Stopping the HD plugin only queues its clean-up on the client thread, and the clean-up still loads
+			// classes from the jar. Close the jar behind it in the same queue: closed here, the clean-up died
+			// halfway, HD stayed on the screen and none of its memory was freed.
+			final HdClassLoader closing = loader;
+			clientThread.invokeLater(() ->
 			{
-				loader.close();
-			}
-			catch (IOException e)
-			{
-				log.debug("unable to close the HD class loader", e);
-			}
+				try
+				{
+					closing.close();
+				}
+				catch (IOException e)
+				{
+					log.debug("unable to close the HD class loader", e);
+				}
+			});
 			loader = null;
 		}
 		if (had)
