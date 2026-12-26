@@ -186,7 +186,7 @@ tasks.processResources {
     // the OldBlood login screen picture (oldblood/art/login-screen.png)
     // and its moving version: each scene's packed pictures and the logo drawn on them
     from(rootProject.file("oldblood/art")) {
-        include("login-screen.png", "login-logo.png", "login-tick-*.png", "login-*.frames", "opening-*")
+        include("login-screen.png", "login-logo.png", "login-tick-*.png", "login-*.frames")
         into("net/runelite/client/plugins/oldblood")
     }
 }

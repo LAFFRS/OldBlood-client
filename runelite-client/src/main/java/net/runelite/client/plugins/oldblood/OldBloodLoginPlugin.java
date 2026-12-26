@@ -29,7 +29,6 @@ import java.awt.Font;
 import java.awt.Graphics2D;
 import java.awt.Image;
 import java.awt.Rectangle;
-import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.math.BigInteger;
 import java.awt.RenderingHints;
@@ -39,7 +38,6 @@ import java.awt.geom.RoundRectangle2D;
 import java.awt.image.BufferedImage;
 import java.io.InputStream;
 import java.lang.reflect.Field;
-import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.Supplier;
@@ -58,8 +56,6 @@ import net.runelite.client.callback.ClientThread;
 import net.runelite.client.callback.Hooks;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
-import net.runelite.client.input.KeyListener;
-import net.runelite.client.input.KeyManager;
 import net.runelite.client.input.MouseAdapter;
 import net.runelite.client.input.MouseManager;
 import net.runelite.client.oldblood.LoadingScene;
@@ -76,7 +72,6 @@ import net.runelite.client.util.ImageUtil;
  * RuneScape", New User / Existing User) and the first-run terms screen (Accept / Decline, Jagex's text)
  * are skipped straight to the username/password box, and the
  * world switcher button is painted over and can't be clicked: OldBlood has one world. Always on (hidden).
- * The first start of each day opens with {@link OldBloodOpeningFilm}; any key or click ends it.
  */
 @Slf4j
 @PluginDescriptor(
@@ -126,19 +121,12 @@ public class OldBloodLoginPlugin extends Plugin
 	static final Rectangle MOVING_TICK = new Rectangle(0, 463, 150, 36);
 	private static final String CONFIG_GROUP = "oldbloodlogin";
 	private static final String MOVING_KEY = "movingBackground";
-	/** The day (this PC's date) the opening film last played. */
-	static final String OPENING_DAY_KEY = "openingFilmDay";
-	/** What is left of the key or click that ended the film (its release, its letter) is not for the login box. */
-	private static final long SWALLOW_MS = 400;
 
 	/** The OldBlood logo is fitted in the middle of here, whatever its shape: above the login box, inside GAME_LOGO. */
 	private static final Rectangle LOGO_AREA = new Rectangle(192, 7, 380, 154);
 
 	@Inject
 	private MouseManager mouseManager;
-
-	@Inject
-	private KeyManager keyManager;
 
 	/** The moving login screen's scenes, in playing order: the same as the browser's. login-screen.png is the first one's first picture. */
 	static final List<String> SCENES = List.of("login-emberfall-lagoon", "login-emberfall-cave", "login-willows", "login-dragons");
@@ -154,45 +142,6 @@ public class OldBloodLoginPlugin extends Plugin
 	private volatile long worldLoadingSince;
 	private volatile LoadingScene loadingScene;
 
-	private volatile OldBloodOpeningFilm film;
-	/** Once a start: logging out doesn't show it again. */
-	private boolean filmConsidered;
-	private volatile long filmSkippedAt;
-	/** The terms screen's Accept is being pressed for the player: that click isn't theirs, and ends no film. */
-	private boolean acceptingTerms;
-
-	private final KeyListener filmSkipper = new KeyListener()
-	{
-		@Override
-		public boolean isEnabledOnLoginScreen()
-		{
-			return true;
-		}
-
-		@Override
-		public void keyPressed(KeyEvent e)
-		{
-			if (skipFilm() || justSkipped())
-			{
-				e.consume();
-			}
-		}
-
-		@Override
-		public void keyTyped(KeyEvent e)
-		{
-			if (justSkipped())
-			{
-				e.consume();
-			}
-		}
-
-		@Override
-		public void keyReleased(KeyEvent e)
-		{
-		}
-	};
-
 	private BufferedImage scaledArt;
 	private BufferedImage worldButtonCover;
 	private BufferedImage logoCover;
@@ -206,33 +155,25 @@ public class OldBloodLoginPlugin extends Plugin
 		@Override
 		public MouseEvent mousePressed(MouseEvent e)
 		{
-			if (acceptingTerms)
-			{
-				return e;
-			}
-			if (skipFilm() || justSkipped())
-			{
-				return consume(e);
-			}
 			if (onWorldButton(e) && MOVING_TICK.contains(e.getX() - titleLeft(), e.getY()))
 			{
 				boolean moving = !isMoving();
 				configManager.setConfiguration(CONFIG_GROUP, MOVING_KEY, moving);
 				clientThread.invoke(() -> moveOrStop(client.getGameState()));
 			}
-			return onWorldButton(e) || justSkipped() ? consume(e) : e;
+			return onWorldButton(e) ? consume(e) : e;
 		}
 
 		@Override
 		public MouseEvent mouseReleased(MouseEvent e)
 		{
-			return !acceptingTerms && (onWorldButton(e) || justSkipped()) ? consume(e) : e;
+			return onWorldButton(e) ? consume(e) : e;
 		}
 
 		@Override
 		public MouseEvent mouseClicked(MouseEvent e)
 		{
-			return onWorldButton(e) || justSkipped() ? consume(e) : e;
+			return onWorldButton(e) ? consume(e) : e;
 		}
 	};
 
@@ -252,7 +193,6 @@ public class OldBloodLoginPlugin extends Plugin
 	protected void startUp()
 	{
 		mouseManager.registerMouseListener(0, worldButtonBlocker);
-		keyManager.registerKeyListener(filmSkipper);
 		Hooks.oldBloodTitlePainter = this::paintTitle;
 		clientThread.invoke(() ->
 		{
@@ -265,10 +205,8 @@ public class OldBloodLoginPlugin extends Plugin
 	protected void shutDown()
 	{
 		mouseManager.unregisterMouseListener(worldButtonBlocker);
-		keyManager.unregisterKeyListener(filmSkipper);
 		Hooks.oldBloodTitlePainter = null;
 		movie.stop();
-		stopFilm();
 		stopLoadingScene();
 		clientThread.invoke(() ->
 		{
@@ -350,56 +288,6 @@ public class OldBloodLoginPlugin extends Plugin
 		{
 			movie.stop();
 		}
-		if (!onTitleScreen(state))
-		{
-			stopFilm();
-		}
-		else if (!filmConsidered)
-		{
-			filmConsidered = true;
-			openWithFilm(LocalDate.now());
-		}
-	}
-
-	/** At the first start of a day only, and not for a player who wants the login screen still. */
-	private void openWithFilm(LocalDate today)
-	{
-		if (!isMoving() || !OldBloodOpeningFilm.isDue(today, configManager.getConfiguration(CONFIG_GROUP, OPENING_DAY_KEY)))
-		{
-			return;
-		}
-		double volume = Math.max(0, Math.min(1, client.getMusicVolume() / 255.0));
-		film = new OldBloodOpeningFilm(TITLE_W, TITLE_H, OldBloodLoginPlugin.class::getResourceAsStream, () -> volume,
-			() -> configManager.setConfiguration(CONFIG_GROUP, OPENING_DAY_KEY, today.toString()));
-		film.start();
-	}
-
-	private void stopFilm()
-	{
-		OldBloodOpeningFilm playing = film;
-		if (playing != null)
-		{
-			playing.stop();
-			film = null;
-		}
-	}
-
-	/** Ends the film if it covers the login screen. */
-	private boolean skipFilm()
-	{
-		OldBloodOpeningFilm playing = film;
-		if (playing == null || !playing.isCovering())
-		{
-			return false;
-		}
-		filmSkippedAt = System.currentTimeMillis();
-		playing.stop();
-		return true;
-	}
-
-	private boolean justSkipped()
-	{
-		return System.currentTimeMillis() - filmSkippedAt < SWALLOW_MS;
 	}
 
 	/** From the welcome screen straight to the username/password box. */
@@ -459,16 +347,8 @@ public class OldBloodLoginPlugin extends Plugin
 		javax.swing.SwingUtilities.invokeLater(() ->
 		{
 			long t = System.currentTimeMillis();
-			acceptingTerms = true;
-			try
-			{
-				canvas.dispatchEvent(new MouseEvent(canvas, MouseEvent.MOUSE_PRESSED, t, java.awt.event.InputEvent.BUTTON1_DOWN_MASK, cx, cy, 1, false, MouseEvent.BUTTON1));
-				canvas.dispatchEvent(new MouseEvent(canvas, MouseEvent.MOUSE_RELEASED, t + 1, 0, cx, cy, 1, false, MouseEvent.BUTTON1));
-			}
-			finally
-			{
-				acceptingTerms = false;
-			}
+			canvas.dispatchEvent(new MouseEvent(canvas, MouseEvent.MOUSE_PRESSED, t, java.awt.event.InputEvent.BUTTON1_DOWN_MASK, cx, cy, 1, false, MouseEvent.BUTTON1));
+			canvas.dispatchEvent(new MouseEvent(canvas, MouseEvent.MOUSE_RELEASED, t + 1, 0, cx, cy, 1, false, MouseEvent.BUTTON1));
 		});
 		log.debug("accepted the game's first-run terms screen");
 	}
@@ -561,11 +441,6 @@ public class OldBloodLoginPlugin extends Plugin
 		if (state == GameState.LOGIN_SCREEN)
 		{
 			paintMovingTick(g, left, isMoving() ? tickOn : tickOff);
-		}
-		OldBloodOpeningFilm playing = film;
-		if (playing != null)
-		{
-			playing.paint(g, client.getCanvasWidth(), client.getCanvasHeight());
 		}
 	}
 

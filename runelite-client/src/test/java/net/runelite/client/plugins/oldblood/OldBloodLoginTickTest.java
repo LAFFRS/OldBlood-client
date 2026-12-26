@@ -50,9 +50,6 @@ public class OldBloodLoginTickTest
 	private MouseManager mouseManager;
 	@Mock
 	@Bind
-	private net.runelite.client.input.KeyManager keyManager;
-	@Mock
-	@Bind
 	private ConfigManager configManager;
 	@Inject
 	private OldBloodLoginPlugin plugin;
@@ -88,9 +85,9 @@ public class OldBloodLoginTickTest
 		verify(configManager).setConfiguration("oldbloodlogin", "movingBackground", true);
 	}
 
-	/** A first run: the plugin presses the terms screen's Accept itself, under the opening film. */
+	/** A first run: the plugin presses the terms screen's Accept itself, and the click reaches the game. */
 	@Test
-	public void acceptingTheTermsForThePlayerDoesNotEndTheFilm() throws Exception
+	public void theTermsAreAcceptedForThePlayer() throws Exception
 	{
 		ArgumentCaptor<MouseListener> listener = ArgumentCaptor.forClass(MouseListener.class);
 		plugin.startUp();
@@ -119,8 +116,8 @@ public class OldBloodLoginTickTest
 		plugin.onBeforeRender(null);
 		SwingUtilities.invokeAndWait(() -> { });
 		assertEquals(Arrays.asList(false, false), consumed);
-		// the player's own click does end it
-		assertTrue(listener.getValue().mousePressed(new MouseEvent(canvas, MouseEvent.MOUSE_PRESSED, 0, 0, 400, 300, 1, false, MouseEvent.BUTTON1)).isConsumed());
+		// nothing plays over the login screen: the player's first click is the game's too
+		assertFalse(listener.getValue().mousePressed(new MouseEvent(canvas, MouseEvent.MOUSE_PRESSED, 0, 0, 400, 300, 1, false, MouseEvent.BUTTON1)).isConsumed());
 		plugin.shutDown();
 	}
 
