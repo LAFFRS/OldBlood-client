@@ -112,6 +112,9 @@ public final class Launcher
 	/** What the Custom client's OldBlood.exe prints when it is started. */
 	private static final File CUSTOM_LOG = new File(DIR, "custom-start.log");
 
+	/** How long after starting the Standard client the launcher can still say why it closed. */
+	private static final long GAME_WATCH_MILLIS = 15_000;
+
 	private static JFrame frame;
 	static JLabel label;
 	private static JProgressBar bar;
@@ -884,10 +887,23 @@ public final class Launcher
 			throw new ChangeAsked();
 		}
 		File log = new File(DIR, "client-start.log");
+		GameWindow window = new GameWindow(new File(new File(DIR, "logs"), "client.log"));
 		Process game = new ProcessBuilder(command).directory(DIR)
 			.redirectErrorStream(true).redirectOutput(log).start();
-		// If the game dies straight away, say why instead of vanishing.
-		if (game.waitFor(15, TimeUnit.SECONDS))
+		// This window goes as soon as the game's own is up. The launcher itself stays on unseen until
+		// GAME_WATCH_MILLIS are over: if the game dies straight away, say why instead of vanishing.
+		long until = System.currentTimeMillis() + GAME_WATCH_MILLIS;
+		boolean ended, hidden = false;
+		while (!(ended = game.waitFor(100, TimeUnit.MILLISECONDS)) && System.currentTimeMillis() < until)
+		{
+			if (!hidden && window.shown())
+			{
+				hidden = true;
+				SwingUtilities.invokeLater(() -> frame.setVisible(false));
+			}
+		}
+		// closed by the player once it was up is not a failed start
+		if (ended && !(game.exitValue() == 0 && window.shown()))
 		{
 			String out = new String(Files.readAllBytes(log.toPath()), StandardCharsets.UTF_8);
 			String tail = out.length() > 900 ? out.substring(out.length() - 900) : out;

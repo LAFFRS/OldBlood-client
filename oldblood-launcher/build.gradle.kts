@@ -33,7 +33,7 @@ plugins {
 // The launcher's own version: shown to players and written into bootstrap.json's "launcher" entry.
 // Launchers update themselves whenever the published OldBlood.jar differs from theirs (by SHA-256), so
 // bumping this is for people, not for the update check.
-val launcherVersion = "1.3"
+val launcherVersion = "1.4"
 
 // Tests only; OldBlood.jar itself still has no dependencies.
 dependencies {
